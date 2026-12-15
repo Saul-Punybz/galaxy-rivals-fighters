@@ -852,17 +852,13 @@ func _paso_furia(dt: float) -> void:
 				juego.balas.cancelar_rect(Rect2(pos.x - w * 1.4, 0, w * 2.8, pos.y))
 				var part2: Particulas = juego.particulas
 				if part2 != null:
-					# onda lateral: una cortina continua de gas dorado tenue pegada a los dos lados de la
-					# columna, que se abre hacia afuera (puffs solapados a lo largo de todo el alto)
-					var paso_y := 34.0
-					var desf := fmod(_furia_tick * 97.0, paso_y)
-					_furia_tick += dt
-					var yy := pos.y - 40.0 - desf
-					while yy > -20.0:
-						for s2 in [-1.0, 1.0]:
-							part2.gas(Vector2(pos.x + s2 * w * 0.42, yy), 44.0, Color(1.0, 0.58, 0.2, 0.16), 0.28,
-								Vector2(s2 * 260.0, 0), 1.0, 1.7)
-						yy -= paso_y
+					# brasas finas que salen de los bordes de la columna y suben con ella: el ancho que barre
+					# se lee sin levantar paredes de gas que tapen al jefe
+					for s2 in [-1.0, 1.0]:
+						for k2 in 2:
+							part2.chispa(Vector2(pos.x + s2 * w * randf_range(0.35, 0.5), randf_range(0.0, pos.y - 40.0)),
+								Vector2(s2 * randf_range(60.0, 190.0), -randf_range(260.0, 520.0)), randf_range(5.0, 10.0),
+								Color(1.0, 0.62, 0.2), randf_range(0.25, 0.5))
 				# se adelgaza al final y se apaga con brasas
 				if furia_t < 0.5:
 					_rayo_furia["ancho"] = float(_rayo_furia["ancho"]) * (1.0 - dt * 3.0)
