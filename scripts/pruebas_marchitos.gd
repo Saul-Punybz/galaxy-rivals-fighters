@@ -7,6 +7,7 @@ extends RefCounted
 
 static func correr(t: Pruebas) -> void:
 	_rayo_vivo(t)
+	_trenza(t)
 	_rayo_pegado(t)
 	_cambiar_blanco(t)
 	_alcance(t)
@@ -59,6 +60,42 @@ static func _rayo_vivo(t: Pruebas) -> void:
 	t.ok("osario: el rayo llega al borde de arriba desde cualquier altura", arriba)
 	_paso(j, p, {"mover": Vector2.ZERO, "disparo": false, "foco": false})
 	t.ok("osario: al soltar el disparo el rayo se apaga", p._rayo_foco.is_empty() and not r0["vivo"])
+	t._fin(j)
+
+
+## Rango 3+: la trenza (dos hebras) sigue viva al moverse, llega arriba y las hebras se cruzan.
+static func _trenza(t: Pruebas) -> void:
+	var j := t._juego(["osario"])
+	var p: Jugador = j.jugadores[0]
+	j.enemigos.clear()
+	p.rango = 3
+	p.pos = Vector2(GR.ANCHO * 0.5, GR.ALTO - 56.0)
+	_paso(j, p, _fuego())
+	var t0: Array = p.trenza.duplicate()
+	var igual := t0.size() == 2 * Jugador.TRENZA_TRAMOS
+	var arriba := true
+	var cruces := 0
+	for k in int(3.0 / GR.PASO):
+		_paso(j, p, _fuego(k % 60 < 30, Vector2(sin(k * 0.05), 0)))
+		for i in t0.size():
+			if not is_same(p.trenza[i], t0[i]) or not p.trenza[i]["vivo"]:
+				igual = false
+		var ult: Dictionary = p.trenza[Jugador.TRENZA_TRAMOS - 1]
+		var fin: Vector2 = (ult["o"] as Vector2) + Vector2.from_angle(ult["ang"]) * float(ult["largo"])
+		if fin.y > 0.0:
+			arriba = false
+	for i in Jugador.TRENZA_TRAMOS - 1:
+		var a: Vector2 = p.trenza[i]["o"]
+		var b: Vector2 = p.trenza[Jugador.TRENZA_TRAMOS + i]["o"]
+		var a2: Vector2 = p.trenza[i + 1]["o"]
+		var b2: Vector2 = p.trenza[Jugador.TRENZA_TRAMOS + i + 1]["o"]
+		if signf(a.x - b.x) != signf(a2.x - b2.x):
+			cruces += 1
+	t.ok("osario rango 3: la trenza sigue viva 3 s moviéndose y llega arriba", igual and arriba)
+	t.ok("osario rango 3: las dos hebras se cruzan varias veces (%d)" % cruces, cruces >= 3)
+	p.rango = 2
+	_paso(j, p, _fuego())
+	t.ok("osario: bajo el rango 3 no hay trenza", p.trenza.is_empty())
 	t._fin(j)
 
 

@@ -33,6 +33,27 @@ void fragment() {
 		c = col.rgb * exp(-d * d * 3.5) * 0.8 + blanco * exp(-d * d * 18.0) * 0.5;
 		c *= smoothstep(1.0, 0.85, d);
 		ALBEDO = c * col.a;
+	} else if (f == 7) {
+		// Marchitos: vértebra de serpiente. Funda de gas violeta con punta adelante, cresta de hueso
+		// en el centro y una cola corta de gas. Sin núcleo blanco: en fila forman un cuerpo.
+		float hc = 0.6;
+		float hl = 0.36;
+		float hy = (y - hc) / hl;
+		float t = TIME * 8.0 + sem;
+		float w = mix(0.75, 0.42, smoothstep(-1.0, 1.0, hy));
+		float n = vruido(vec2(p.x * 3.0 + sem, y * 6.0 - t * 0.5));
+		float cf = 1.0 - max(abs(p.x) / w, abs(hy)) + (n - 0.5) * 0.35;
+		float cuerpo = smoothstep(0.0, 0.14, cf);
+		float cresta = smoothstep(0.3, 0.75, cf) * (0.65 + 0.35 * cos(hy * 7.0));
+		vec3 hueso = vec3(0.92, 0.86, 0.72);
+		vec3 cab = col.rgb * (0.5 + 0.25 * n) * cuerpo + hueso * 0.32 * cresta;
+		float ty = clamp((hc - hl * 0.7 - y) / 0.45, 0.0, 1.0);
+		float ancho = mix(0.4, 0.75, ty);
+		float cinta = (1.0 - abs(p.x) / ancho) + (n - 0.5) * 1.0 - ty * 0.9;
+		float est = smoothstep(0.0, 0.2, cinta) * step(y, hc) * (1.0 - ty);
+		c = cab + col.rgb * 0.4 * est * (1.0 - cuerpo);
+		c *= smoothstep(1.0, 0.9, abs(p.x)) * smoothstep(0.0, 0.05, y) * smoothstep(1.0, 0.985, y);
+		ALBEDO = c * col.a * min(1.0, edad * 30.0 + 0.4);
 	} else if (f == 6) {
 		// Marchitos: misil orgánico de hueso. Cabeza de hueso en anillos (vértebras) con punta roma,
 		// respiradero violeta atrás y estela de gas violeta que se abre y se deshilacha.

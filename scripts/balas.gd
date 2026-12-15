@@ -20,6 +20,7 @@ const ESPINA := 3
 const GLOBO := 4
 const LANZA := 5
 const HUESO := 6          # Marchitos: misil orgánico de hueso con estela de gas
+const VERTEBRA := 7       # Marchitos: vértebra del cuerpo de una serpiente del Carroñero
 
 const NORMAL := 0
 const SENO := 1
@@ -29,7 +30,7 @@ const BUSCA := 4
 const RETARDO := 5
 
 const TAM := {ORBE: Vector2(1.0, 1.0), GRANO: Vector2(0.75, 1.7), ROMBO: Vector2(1.0, 1.35), ESPINA: Vector2(0.6, 2.2),
-	GLOBO: Vector2(1.0, 1.0), LANZA: Vector2(0.55, 3.2), HUESO: Vector2(0.62, 2.1)}
+	GLOBO: Vector2(1.0, 1.0), LANZA: Vector2(0.55, 3.2), HUESO: Vector2(0.62, 2.1), VERTEBRA: Vector2(0.62, 1.0)}
 
 const MAX_ENEMIGAS := 2600
 const MAX_JUGADOR := 900
@@ -469,6 +470,10 @@ func _llenar(p: Pool, mm: MultiMesh, buf: PackedFloat32Array, _k: float) -> void
 		var fy := 1.0
 		if p.largo_k > 1.0 or (f != ORBE and f != GLOBO):
 			var v := p.vel[i]
+			if p == jug and p.comp[i] == SENO:
+				# la que serpentea mira hacia donde se mueve de verdad (avance + vaivén)
+				var dv := v.normalized()
+				v += Vector2(-dv.y, dv.x) * cos(p.edad[i] * 14.0 + p.a3[i]) * p.a2[i] * 14.0
 			var s := v.length()
 			if s > 0.001:
 				fx = v.x / s

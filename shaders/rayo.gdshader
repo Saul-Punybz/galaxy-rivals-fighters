@@ -20,14 +20,18 @@ void fragment() {
 		// MARCHITO (Osario): rayo de gas corrosivo. Funda de gas violeta oscuro mordida por la erosión,
 		// tramos espesos que corren de la boca al blanco (más seguidos con la carga), vetas de bilis y
 		// un hilo claro lila que se engrosa al cargar. k = carga 0..1 (estado.x = 3 + k).
-		float k = clamp(estado.x - 3.0, 0.0, 1.0);
+		// tramo de trenza (estado.x = 5 + k): sin puntas; estado.w = desplazamiento a lo largo
+		float tramo = step(4.5, estado.x);
+		float k = clamp(estado.x - 3.0 - 2.0 * tramo, 0.0, 1.0);
+		y += tramo * estado.w * 31.0;
+		sem *= 1.0 - tramo;
 		float t = TIME;
 		float n1 = vruido(vec2(x * 2.2 + sem, y * 1.1 - t * (6.0 + 6.0 * k)));
 		float n2 = vruido(vec2(x * 5.5 - sem, y * 2.7 - t * (11.0 + 8.0 * k)));
 		float n = n1 * 0.6 + n2 * 0.4;
 		float tramos = 0.5 + 0.5 * sin(y * (1.6 + 1.4 * k) - t * (9.0 + 14.0 * k) + sem);
 		float grueso = 0.78 + 0.22 * tramos;
-		float boca = mix(0.3, 1.0, smoothstep(0.0, 1.4, y));     // nace estrecho: no tapa la proa
+		float boca = mix(mix(0.3, 1.0, smoothstep(0.0, 1.4, y)), 1.0, tramo);     // nace estrecho: no tapa la proa
 		x /= boca;
 		float funda_f = (grueso - abs(x)) + (n - 0.5) * 0.9;
 		float funda = smoothstep(0.0, 0.16, funda_f);
@@ -41,7 +45,7 @@ void fragment() {
 		c = mix(oscuro, violeta * (0.75 + 0.35 * tramos), interior) * funda * (0.55 + 0.25 * k)
 			+ violeta * vetas * funda * (0.5 + 0.4 * k)
 			+ lila * hilo * (0.3 + 0.35 * k) * (0.8 + 0.2 * tramos);
-		cola = smoothstep(0.0, 0.5, y) * smoothstep(1.0, 0.9, UV.y);
+		cola = mix(smoothstep(0.0, 0.5, y) * smoothstep(1.0, 0.9, UV.y), smoothstep(0.0, 0.6, y), tramo);
 	} else if (estado.x > 1.5) {
 		// SOLAR (Imperio: rayo cargado, foco y bomba). Haces finos que nacen separados en la boca, se
 		// trenzan y convergen en el rayo central; filo naranja nítido, cuerpo dorado translúcido con

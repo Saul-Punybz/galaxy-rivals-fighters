@@ -126,7 +126,9 @@ func dibujar() -> void:
 		if part != null:
 			var c0: Color = r["color"]
 			var w0: float = float(r["ancho"])
-			if on and marchito:
+			if on and marchito and r.get("tramo", false):
+				pass
+			elif on and marchito:
 				# sin fogonazo en la boca (no tapa la nave); en el blanco, una mancha de corrosión que crece con la carga
 				if pega:
 					var kc := float(r.get("carga", 0.0))
@@ -152,5 +154,8 @@ func dibujar() -> void:
 		mi.set_instance_shader_parameter("color", c)
 		if not r.has("sem"):
 			r["sem"] = randf()
-		var modo := (3.0 + clampf(float(r.get("carga", 0.0)), 0.0, 0.99)) if marchito else (2.0 if solar else 1.0)
+		# marchito: 3 + carga · tramo de una trenza (sin puntas, el ruido sigue de un tramo a otro): 5 + carga
+		var modo := ((5.0 if r.get("tramo", false) else 3.0) + clampf(float(r.get("carga", 0.0)), 0.0, 0.99)) if marchito else (2.0 if solar else 1.0)
+		if r.get("oculto", false):
+			mi.visible = false                # rayo de daño escondido dentro de otro dibujo (la quemadura sí queda)
 		mi.set_instance_shader_parameter("estado", Vector4(modo if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if r["enemigo"] else 0.75), largo, r["sem"]))

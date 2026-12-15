@@ -654,7 +654,13 @@ func _pegar(q: Vector2, radio: float, dano: float, dueno: int, corr: float, col 
 	for e in _cols[c]:
 		if e.toca(q, radio):
 			e.recibir(dano * fuerza * (_k_jefe(dueno) if e.jefe else 1.0), q, dueno, corr)
-			if dibujar and particulas != null and randf() < 0.6:
+			var marchito: bool = dueno >= 0 and dueno < jugadores.size() and (jugadores[dueno] as Jugador).raza == "marchitos"
+			if dibujar and marchito and randf() < 0.35:
+				# disparo marchito: bocanada de gas violeta mate (sin núcleo claro) y una astilla de hueso
+				efectos.gas(q, clampf(18.0 + dano * 2.0, 18.0, 40.0), Color(0.26, 0.1, 0.4), Color(0.6, 0.26, 1.0), 0.15, 0.4, Vector2(randf_range(-20, 20), -15), 0.8, 1.3, 0.5)
+				if particulas != null:
+					particulas.chispa(q, Vector2.from_angle(randf_range(0.3, 2.8)) * randf_range(160, 300), 8.0, Color(0.92, 0.86, 0.72) * 0.6, 0.22)
+			elif dibujar and not marchito and particulas != null and randf() < 0.6:
 				# impacto: gas y chispas del color del arma, más fuerte con más daño
 				particulas.impacto(q, Color(col, 1.0), clampf(0.6 + dano * 0.12, 0.6, 1.8), Vector2(0, 1))
 			if randf() < 0.25:
