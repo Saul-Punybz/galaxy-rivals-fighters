@@ -477,7 +477,7 @@ func _director(dt: float) -> void:
 
 
 ## Vida extra por tipo de jefe (medido con el bot medio: jefe del nivel 1 en ~30-50 s)
-const VIDA_JEFE := {"plataforma": 2.2, "titan": 1.25}
+const VIDA_JEFE := {"plataforma": 2.5, "titan": 1.25}
 
 
 func _escalar_jefe(e: Enemigo) -> void:

@@ -8,7 +8,9 @@ Shooter vertical tipo danmaku, spin-off original del RTS Galactic Rivals (Fronte
 
 ## ▶ PARA SEGUIR (15 dic, Versión de prueba 2)
 
-**Versión de prueba 2 = commit "Versión de prueba 2".** `--prueba`: ver el resultado en ese commit (0 fallas).
+**Versión de prueba 2 = commit "Versión de prueba 2".** `--prueba`: `TOTAL  228 pasan · 0 fallan`. FPS (nivel 4, Catedral, ~125 balas): 120 a 1280×720 y 87–95 a pantalla completa nativa 3024×1898 (Mac M4).
+
+Bot medio, NORMAL, una corrida por caso (jefe nivel 1 / Titán nivel 4; 0 vidas perdidas y vacío ≤1,5 s en todas): Heraldo 36/62 s · Catedral 35/66 · Carroñero 56/42 · Osario 27/61 · Semilla 27/46 · Tronco 31/40.
 
 **Modelos:** `models/` no está en el repo (`.gitignore`). Se llena copiando los 62 `.glb` de `frontera/models/` (proyecto Frontera). Para teléfono hará falta una versión reducida de esos modelos (menos polígonos y texturas más chicas).
 
@@ -17,7 +19,10 @@ Shooter vertical tipo danmaku, spin-off original del RTS Galactic Rivals (Fronte
 - **Pantalla y estilo:** campo que llena la ventana (`GR.fijar_campo`, `GR.rect_plano`), cámara en perspectiva (pitch 68, FOV 17), HUD mínimo, glow con umbral 1.05, fondo por nivel (`fondo.gd`: ARTE, gas, planeta, atmósfera, estructuras lejanas, rocas procedurales).
 - **Naves:** casco con puntos (ligeras 100, pesadas 150) con barra abajo a la izquierda, grietas y alarma bajo 30 %; nunca se muere de un golpe con el casco lleno. Esquiva con 2 cargas (C, doble toque o B en el mando). Propulsores por tobera real (`Modelos.TOBERAS_MANO`, `propulsor.gd`, `vfx_llama.gdshader`). Cruce del campo: ligeras ~1.6 s, pesadas ~2.1 s.
 - **Imperio:** rayo "solar" (`rayo.gdshader`, estado.x = 2; `r["estilo"] = "solar"`): haces trenzados, filo naranja, cuerpo dorado translúcido, núcleo claro, extremos que se desvanecen. Lo usan la bomba (columna ≤18 % del campo, 0,25 s de aviso, onda lateral que borra balas, se adelgaza con brasas), el rayo cargado de la Catedral (estrecho, retroceso leve) y el foco de Heraldo y Catedral. La carga ya no pone una estrella: hilos hacia el orbe y la proa, el casco se enciende por etapas.
-- **Fichas:** la ficha de mejora rota ARMA → APOYO → ESCUDO → BOMBA cada 1,5 s, baja despacio y parpadea antes de cambiar; fichas que caen juntas se separan. Ítem de reparación (+25 de casco).
+- **Bomba contra jefes:** quita una parte fija de la fase (~22 %; Imperio 16 % al golpe más la columna), sin que la absorban las piezas (`Enemigo.golpe_bomba`). La columna imperial sigue a la nave (`r["sigue_j"]`) y la flanquea una cortina continua de gas.
+- **APOYO protege:** después del escudo, un acompañante absorbe el golpe, estalla donde estaba y su ficha queda flotando para recuperarla.
+- **Claridad:** clave `calma` en `fondo.gd` ARTE (0.8 por defecto, 0.55 en el nivel 1): cielo, gas y planeta más oscuros y menos saturados. Explosiones marchitas más oscuras y cortas.
+- **Fichas:** la ficha de mejora rota ARMA → APOYO → ESCUDO → BOMBA cada 1,5 s, baja despacio y parpadea antes de cambiar; fichas que caen juntas se separan. Ítem de reparación (+25 de casco, cruz blanca): solo de enemigos grandes, 35 %, máximo 2 a la vez.
 - **Espacio para evadir:** `Patrones.paso_min()` (~338 px) en muros, rejillas, anillos y cortinas; `--prueba` comprueba que cada patrón deja camino. Tope de balas por nivel (`juego.tope_fuego()`), turnos de disparo entre enemigos y pausas en los jefes.
 - **HUD:** la parte de abajo a la izquierda se vuelve casi transparente cuando la nave pasa por encima. Barra del jefe arriba con franja oscura.
 - **Balance (NORMAL):** vidas 3 (asistido 5, duro 2); `DIFICULTAD.jefe` 7.7; `VIDA_JEFE` por clave; `k_jefe` por nave en `Jugador.NAVES`.
@@ -25,9 +30,9 @@ Shooter vertical tipo danmaku, spin-off original del RTS Galactic Rivals (Fronte
 
 ### Pendiente (en orden)
 
-1. Claridad del nivel 1 (referencia de género): fondo más oscuro y menos saturado, planeta apagado; orden de brillo balas enemigas > jugador > enemigos > disparos propios > fondo. Proyectiles más compactos (punta, cuerpo, estela corta).
-2. APOYO que absorbe un golpe antes del casco (después del escudo) y se ve cuál se perdió.
-3. Jefes con ataques anunciados y una salida que se aprende.
+1. Proyectiles más compactos en todas las naves (punta, cuerpo, estela corta); ARMA 4 de la Catedral se ve borroso: más bocas, no más ancho.
+2. Jefes con ataques anunciados y una salida que se aprende (hoy solo pausan 1,3 s de cada 4,5 s).
+3. Balance: corridas sueltas del bot son ruidosas; Osario en el nivel 4 y Carroñero en el 1 se salen del rango a veces. Usar medianas de 3 (`bot3.py`).
 4. Revisar en captura la estrella/aguja del Heraldo y los destellos de Osario y Tronco con la regla "ningún destello tapa la nave ni quema a blanco".
 5. Franja negra en 16:10 y 21:9: sin ver (en 16:9 está bien).
 6. Menús (selección de facción y nave): los lleva otro hilo de trabajo.
