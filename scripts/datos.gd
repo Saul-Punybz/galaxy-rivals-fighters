@@ -37,6 +37,8 @@ static func cargar_opciones() -> void:
 
 
 static func guardar_opciones() -> void:
+	if DisplayServer.get_name() == "headless":
+		return                           # las pruebas no tocan los ajustes del jugador
 	var c := ConfigFile.new()
 	c.set_value("video", "calidad", calidad)
 	c.set_value("video", "version", 2)
@@ -99,6 +101,8 @@ static func nivel_alcanzado(dificultad: String) -> int:
 
 
 static func marcar_nivel(dificultad: String, nivel: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var p := progreso()
 	if nivel > int(p.get(dificultad, 1)):
 		p[dificultad] = nivel
