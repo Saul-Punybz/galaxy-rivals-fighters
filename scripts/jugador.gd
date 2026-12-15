@@ -11,12 +11,12 @@ extends RefCounted
 ##              Gran Tronco (triples ráfagas desde el casco · foco convergen · vainas que revientan · se cura)
 
 const NAVES := {
-	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 2.6, "tam": 7.2, "escudo": 1, "recarga": 12.0},
-	"catedral": {"raza": "imperio", "vel": 205.0, "foco": 96.0, "hit": 3.4, "tam": 9.4, "escudo": 2, "recarga": 10.0},
-	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 2.3, "tam": 7.2, "escudo": 0, "recarga": 14.0},
-	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 14.0},
-	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 1.9, "tam": 6.9, "escudo": 0, "recarga": 14.0},
-	"tronco": {"raza": "brotes", "vel": 225.0, "foco": 102.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 15.0},
+	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 2.6, "tam": 7.2, "escudo": 1, "recarga": 12.0, "k_jefe": 0.8},
+	"catedral": {"raza": "imperio", "vel": 205.0, "foco": 96.0, "hit": 3.4, "tam": 9.4, "escudo": 2, "recarga": 10.0, "k_jefe": 0.8},
+	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 2.3, "tam": 7.2, "escudo": 0, "recarga": 14.0, "k_jefe": 1.25},
+	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 14.0, "k_jefe": 1.1},
+	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 1.9, "tam": 6.9, "escudo": 0, "recarga": 14.0, "k_jefe": 0.9},
+	"tronco": {"raza": "brotes", "vel": 225.0, "foco": 102.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 15.0, "k_jefe": 0.9},
 }
 const NOMBRES := {"heraldo": "HERALDO", "catedral": "CATEDRAL", "carronero": "CARROÑERO", "osario": "OSARIO", "semilla": "SEMILLA", "tronco": "GRAN TRONCO"}
 const POR_RAZA := {"imperio": ["heraldo", "catedral"], "marchitos": ["carronero", "osario"], "brotes": ["semilla", "tronco"]}
@@ -440,11 +440,11 @@ func _disparar(dt: float) -> void:
 					Sfx.play("rayo")
 				_rayo_foco["o"] = o
 			if _cd <= 0.0:
-				_cd = 0.085
+				_cd = 0.065
 				_volea += 1
-				var c := Color(1.0, 0.8, 0.35, 0.75)
+				var c := Color(1.0, 0.8, 0.35, 0.85)
 				for lado in [-1.0, 1.0]:
-					_bala(pos + Vector2(lado * 8.0, -18), ARRIBA, 900.0, Balas.GRANO, c, 5.0, 3.2)
+					_bala(pos + Vector2(lado * 4.5, -18), ARRIBA, 950.0, Balas.GRANO, c, 6.5, 2.5)
 				if P >= 2:
 					for lado in [-1.0, 1.0]:
 						_bala(pos + Vector2(lado * 16.0, -10), ARRIBA + lado * 0.07 * (1 if not foco else 0), 880.0, Balas.GRANO, c, 4.5, 2.4)

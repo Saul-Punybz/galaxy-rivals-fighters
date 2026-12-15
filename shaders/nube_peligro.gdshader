@@ -24,13 +24,13 @@ void fragment() {
 	float w = vfbm(q * 1.5 + sem);
 	float n = vfbm(q * 2.4 + w * 1.5 + sem);
 	float forma = (1.0 - length(p) * 1.15) + (n - 0.5) * 1.1;
-	float a = smoothstep(0.0, 0.06, forma);
-	float dentro = smoothstep(0.0, 0.5, forma);
+	// sin contorno: el borde se desvanece; volumen por capas más densas y oscuras adentro
+	float a = smoothstep(0.0, 0.45, forma);
+	float dentro = smoothstep(0.2, 0.8, forma);
 	vec3 c = mix(c_a.rgb, c_b.rgb, smoothstep(0.35, 0.7, w));
-	c *= 0.55 + 0.45 * dentro;
-	// filo iluminado arriba a la izquierda (lado del sol)
-	float filo = smoothstep(0.12, 0.0, forma) * a * smoothstep(0.2, -0.6, p.x + p.y);
-	c += mix(c_b.rgb, vec3(1.0), 0.4) * filo * 1.2;
+	c *= 0.9 - 0.45 * dentro;
+	// luz suave del lado del sol (arriba a la izquierda), sin filo
+	c *= 0.85 + 0.3 * smoothstep(0.4, -0.6, p.x + p.y) * (1.0 - dentro);
 	ALBEDO = c;
-	ALPHA = a * estado.w * (0.65 + 0.35 * dentro);
+	ALPHA = a * estado.w * (0.55 + 0.45 * dentro);
 }

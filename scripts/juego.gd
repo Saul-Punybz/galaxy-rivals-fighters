@@ -12,9 +12,9 @@ signal final_terminado
 const DIFICULTAD := {
 	# vel: velocidad de las balas enemigas · apuntadas: tope de balas apuntadas al jugador por segundo
 	# fuerza: multiplicador del daño del jugador · jefe: vida de los jefes
-	"asistido": {"dens": 0.55, "vel": 0.36, "cad": 0.6, "minimo": 4, "vidas": 7, "apuntadas": 4.0, "fuerza": 2.2, "jefe": 2.5},
-	"normal": {"dens": 0.85, "vel": 0.47, "cad": 0.85, "minimo": 7, "vidas": 5, "apuntadas": 9.0, "fuerza": 1.7, "jefe": 4.4},
-	"duro": {"dens": 1.1, "vel": 0.95, "cad": 1.2, "minimo": 9, "vidas": 3, "apuntadas": 40.0, "fuerza": 1.15, "jefe": 7.0},
+	"asistido": {"dens": 0.55, "vel": 0.36, "cad": 0.6, "minimo": 4, "vidas": 7, "apuntadas": 4.0, "fuerza": 2.2, "jefe": 4.4},
+	"normal": {"dens": 0.85, "vel": 0.47, "cad": 0.85, "minimo": 7, "vidas": 5, "apuntadas": 9.0, "fuerza": 1.7, "jefe": 7.7},
+	"duro": {"dens": 1.1, "vel": 0.95, "cad": 1.2, "minimo": 9, "vidas": 3, "apuntadas": 40.0, "fuerza": 1.15, "jefe": 12.0},
 }
 
 var config: Dictionary = {}          # {naves: [..], disps: [..], dificultad, nivel}
@@ -200,7 +200,7 @@ func _armar_vista() -> void:
 	hud = Hud.new()
 	hud.juego = self
 	add_child(hud)
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_maquetar)
 	_maquetar()
 
@@ -392,10 +392,12 @@ func paso(dt: float) -> void:
 		var c: Dictionary = _cola_reanimar[k]
 		c["t"] = float(c["t"]) - dt
 		if float(c["t"]) <= 0.0:
-			var dsp := Enemigo.crear(self, "despojo", c["pos"], {"tipo": "baja", "v": 70}, false, hp_k)
+			var pr: Vector2 = c["pos"]
+			pr.y = minf(pr.y, GR.ALTO * 0.55)       # nunca encima del jugador ni del HUD
+			var dsp := Enemigo.crear(self, "despojo", pr, {"tipo": "baja", "v": 70}, false, hp_k)
 			dsp.reanimable = false
 			_agregar(dsp)
-			efectos.corrosion(c["pos"], 50.0)
+			efectos.corrosion(Vector2((c["pos"] as Vector2).x, minf((c["pos"] as Vector2).y, GR.ALTO * 0.55)), 50.0)
 			_cola_reanimar.remove_at(k)
 			continue
 		k += 1
@@ -460,8 +462,12 @@ func _director(dt: float) -> void:
 				nivel_terminado.emit(resumen())
 
 
+## Vida extra por tipo de jefe (medido con el bot medio: jefe del nivel 1 en ~30-50 s)
+const VIDA_JEFE := {"plataforma": 2.0}
+
+
 func _escalar_jefe(e: Enemigo) -> void:
-	var k := lerpf(0.7, 1.6, float(num - 1) / 11.0) * float(DIFICULTAD[dificultad]["jefe"])
+	var k := lerpf(0.7, 1.6, float(num - 1) / 11.0) * float(DIFICULTAD[dificultad]["jefe"]) * float(VIDA_JEFE.get(e.clave, 1.0))
 	for f in e.fases:
 		f["hp"] = float(f["hp"]) * k
 	e.hpmax *= k
@@ -588,7 +594,7 @@ func _pegar(q: Vector2, radio: float, dano: float, dueno: int, corr: float, col 
 	var c := clampi(int(q.x / (GR.ANCHO / COLS)), 0, COLS - 1)
 	for e in _cols[c]:
 		if e.toca(q, radio):
-			e.recibir(dano * fuerza, q, dueno, corr)
+			e.recibir(dano * fuerza * (_k_jefe(dueno) if e.jefe else 1.0), q, dueno, corr)
 			if dibujar and particulas != null and randf() < 0.6:
 				# impacto: gas y chispas del color del arma, más fuerte con más daño
 				particulas.impacto(q, Color(col, 1.0), clampf(0.6 + dano * 0.12, 0.6, 1.8), Vector2(0, 1))
@@ -601,7 +607,7 @@ func _pegar(q: Vector2, radio: float, dano: float, dueno: int, corr: float, col 
 func _rayo_contra(r: Dictionary, e: Enemigo, dt: float) -> void:
 	if e.muerto or e.muriendo >= 0.0 or (e.jefe and e.invul > 50.0):
 		return
-	var dano := float(r["dps"]) * dt * fuerza
+	var dano := float(r["dps"]) * dt * fuerza * (_k_jefe(int(r["dueno"])) if e.jefe else 1.0)
 	var ancho := float(r["ancho"])
 	for pz in e.piezas:
 		if pz["viva"]:
@@ -619,6 +625,13 @@ func _rayo_contra(r: Dictionary, e: Enemigo, dt: float) -> void:
 		if dibujar and randf() < 0.35:
 			var pc: Vector2 = (r["o"] as Vector2) + Vector2.from_angle(r["ang"]) * dd
 			particulas.chispa(pc, Vector2.from_angle(float(r["ang"]) + PI + randf_range(-1.2, 1.2)) * randf_range(200, 380), randf_range(10, 20), r["color"], 0.18)
+
+
+## Daño contra jefes por nave: empareja cuánto tarda cada nave en tumbar un jefe
+func _k_jefe(dueno: int) -> float:
+	if dueno < 0 or dueno >= jugadores.size():
+		return 1.0
+	return float(Jugador.NAVES[(jugadores[dueno] as Jugador).nave].get("k_jefe", 1.0))
 
 
 func _golpe(j: Jugador) -> void:
@@ -664,7 +677,7 @@ func enemigo_muerto(e: Enemigo, dueno: int) -> void:
 		_soltar("mejora", e.pos, _mejora_al_azar())
 	# Marchitos: a veces se levantan
 	if e.fac == "marchitos" and e.reanimable and e.clave != "despojo" and randf() < 0.25:
-		_cola_reanimar.append({"pos": e.pos, "t": 0.9})
+		_cola_reanimar.append({"pos": Vector2(e.pos.x, minf(e.pos.y, GR.ALTO * 0.55)), "t": 0.9})
 
 
 func pieza_destruida(e: Enemigo, pz: Dictionary, dueno: int) -> void:
@@ -1140,7 +1153,7 @@ func _medir_y_rellenar(dt: float) -> void:
 		return
 	var activos := 0
 	for e in enemigos:
-		if not e.jefe and e.clase() != "roca" and e.pos.y > -10.0 and e.pos.y < GR.ALTO:
+		if not e.jefe and e.clase() != "roca" and e.pos.y > -10.0 and e.pos.y < GR.ALTO and e.pos.x > -20.0 and e.pos.x < GR.ANCHO + 20.0:
 			activos += 1
 	if activos == 0 and (jefe_inter == null or jefe_inter.muerto):
 		_vacio_t += dt
@@ -1153,7 +1166,7 @@ func _medir_y_rellenar(dt: float) -> void:
 	if jefe_inter != null and not jefe_inter.muerto:
 		minimo = int(minimo / 2)
 	if activos < minimo and _relleno_cd <= 0.0 and not _pool_relleno.is_empty():
-		_relleno_cd = 1.1
+		_relleno_cd = 1.1 if activos > 0 else 0.5
 		# variedad: otra clase que la última, y la mitad de las veces entran por un lado
 		var clave: String = _pool_relleno[randi() % _pool_relleno.size()]
 		if clave == _ultimo_relleno and _pool_relleno.size() > 1:
@@ -1235,9 +1248,9 @@ func _nueva_nube() -> void:
 		m.shader = load("res://shaders/nube_peligro.gdshader")
 		mi.material_override = m
 		var neb: Array = fondo.arte.get("neb", [Color(0.3, 0.1, 0.4), Color(0.1, 0.3, 0.5), Color(0.2, 0.2, 0.2)])
-		mi.set_instance_shader_parameter("c_a", (neb[0] as Color) * 1.6)
-		mi.set_instance_shader_parameter("c_b", (neb[1] as Color).lerp(neb[2], 0.3) * 2.0)
-		mi.set_instance_shader_parameter("estado", Vector4(0.0, randf(), 0.0, 0.72))
+		mi.set_instance_shader_parameter("c_a", (neb[0] as Color) * 0.7)
+		mi.set_instance_shader_parameter("c_b", (neb[1] as Color).lerp(neb[2], 0.3) * 0.9)
+		mi.set_instance_shader_parameter("estado", Vector4(0.0, randf(), 0.0, 0.42))
 		mi.scale = Vector3.ONE * randf_range(9.0, 13.0)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		raiz_ent.add_child(mi)

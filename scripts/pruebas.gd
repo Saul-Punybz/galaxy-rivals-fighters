@@ -55,6 +55,7 @@ func correr(main: Node) -> int:
 	_prueba_records()
 	_prueba_seleccion()
 	_prueba_corrida_corta()
+	await _prueba_pantallas()
 	print("TOTAL  %d pasan · %d fallan" % [_pasa, _falla])
 	return _falla
 
@@ -595,3 +596,66 @@ func _prueba_corrida_corta() -> void:
 		jf.paso(GR.PASO)
 	ok("la secuencia final termina", emitido[0])
 	_fin(jf)
+
+
+## Cada pantalla: sus controles tienen tamaño y quedan dentro de la ventana (detecta anclas sin
+## offsets, que dejan un Control en 0×0 aunque las teclas simuladas funcionen)
+func _prueba_pantallas() -> void:
+	var tree := _main.get_tree()
+	for caso in ["portada", "faccion", "nave", "dificultad", "cooperativo", "juego", "pausa", "resultados"]:
+		var j: Juego = null
+		match caso:
+			"portada":
+				_main.portada()
+			"faccion", "nave", "dificultad":
+				_main.seleccion(1)
+				var el: Elegir = _main.pantalla.get_child(_main.pantalla.get_child_count() - 1)
+				for k in ["faccion", "nave", "dificultad"].find(caso):
+					_tecla(el, KEY_ENTER)
+			"cooperativo":
+				_main.cooperativo(1)
+			"juego", "pausa", "resultados":
+				_main.portada()
+				j = _juego(["heraldo"])
+				j.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+				_main.juego = j
+				if caso == "juego":
+					pass
+				elif caso == "pausa":
+					_main.pausa()
+				else:
+					_main._tabla_resultados(_main._overlay(), {"jugadores": [{"nave": "heraldo", "raza": "imperio", "puntos": 12345,
+						"roces": 3, "injertos": 2, "cadena": 7, "sin_golpe": true}]}, "NIVEL 01")
+		# deja correr las entradas animadas
+		await tree.create_timer(0.8).timeout
+		var raiz: Control = _main.overlay if caso in ["pausa", "resultados"] else (j as Control if caso == "juego" else _main.pantalla)
+		var vista := Rect2(Vector2.ZERO, _main.get_viewport().get_visible_rect().size)
+		var malos: Array = []
+		var fuera: Array = []
+		if raiz == null:
+			malos.append("sin pantalla")
+		else:
+			var todos: Array = [raiz]
+			todos.append_array(raiz.find_children("*", "Control", true, false))
+			for c in todos:
+				var ct := c as Control
+				if not ct.is_visible_in_tree():
+					continue
+				if ct.size.x < 1.0 or ct.size.y < 1.0:
+					malos.append("%s(%s)" % [ct.name, ct.get_class()])
+				elif not vista.grow(4.0).encloses(ct.get_global_rect()):
+					fuera.append("%s %s" % [ct.name, ct.get_global_rect()])
+		ok("pantalla %s: controles con tamaño" % caso, malos.is_empty(), ", ".join(PackedStringArray(malos.slice(0, 6))))
+		ok("pantalla %s: controles dentro de la ventana" % caso, fuera.is_empty(), ", ".join(PackedStringArray(fuera.slice(0, 4))))
+		if j != null:
+			_main._cerrar_overlay()
+			_main.juego = null
+			_fin(j)
+	_main.portada()
+	# control de la prueba: un Control anclado así dentro de una pantalla ya en el árbol queda en 0×0
+	await tree.process_frame
+	var malo := Control.new()
+	_main.pantalla.add_child(malo)
+	malo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ok("la revisión de pantallas detecta un Control en 0×0", malo.size.x < 1.0 and _main.pantalla.size.x > 1.0, str(malo.size))
+	malo.queue_free()

@@ -10,11 +10,12 @@ extends Control
 var juego
 var _vis: Array = []              # por jugador: puntos que ruedan, pulsos, multiplicador, cadena
 var _vineta: GradientTexture2D
+var _franja: GradientTexture2D
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var g := Gradient.new()
 	g.set_color(0, Color(0, 0, 0, 0))
 	g.set_color(1, Color(0, 0, 0, 0.55))
@@ -26,6 +27,15 @@ func _ready() -> void:
 	_vineta.fill_to = Vector2(1.05, 1.05)
 	_vineta.width = 256
 	_vineta.height = 256
+	var g2 := Gradient.new()
+	g2.set_color(0, Color(0, 0, 0, 0.55))
+	g2.set_color(1, Color(0, 0, 0, 0))
+	_franja = GradientTexture2D.new()
+	_franja.gradient = g2
+	_franja.fill_from = Vector2(0.5, 0.0)
+	_franja.fill_to = Vector2(0.5, 1.0)
+	_franja.width = 8
+	_franja.height = 64
 
 
 func maquetar() -> void:
@@ -223,7 +233,9 @@ func _barra_jefe(j: Enemigo, campo: Rect2) -> void:
 	# misma línea: el jefe queda debajo, sin nada encima
 	var w := campo.size.x * 0.4
 	var x := campo.position.x + (campo.size.x - w) * 0.5
-	var y := campo.position.y + 12.0 * k
+	var y := campo.position.y + 24.0 * k
+	# franja oscura suave detrás: el nombre se lee aunque haya efectos debajo
+	draw_texture_rect(_franja, Rect2(campo.position.x + campo.size.x * 0.12, campo.position.y, campo.size.x * 0.76, 52.0 * k), false)
 	var c: Color = GR.COLOR.get(j.fac, GR.COLOR["imperio"])[0]
 	var fs := int(18 * k)
 	draw_string(Estilo.titulo(), Vector2(x - 14.0 * k - 300.0 * k, y + fs * 0.35), j.nombre, HORIZONTAL_ALIGNMENT_RIGHT, 300.0 * k, fs, Color(Estilo.TINTA, 0.9))

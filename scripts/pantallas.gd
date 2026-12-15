@@ -13,7 +13,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var cont := SubViewportContainer.new()
 	cont.stretch = true
-	cont.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cont.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cont.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cont)
 	_vista = SubViewport.new()
@@ -55,7 +55,7 @@ func _ready() -> void:
 		mundo.add_child(m)
 		_naves.append([m, n[2]])
 	var sombra := ColorRect.new()
-	sombra.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sombra.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sombra.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var g := Gradient.new()
 	g.colors = PackedColorArray([Color(0, 0, 0, 0.88), Color(0, 0, 0, 0.1)])
@@ -65,7 +65,7 @@ func _ready() -> void:
 	gt.fill_to = Vector2(1, 0)
 	var tr := TextureRect.new()
 	tr.texture = gt
-	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_SCALE
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE

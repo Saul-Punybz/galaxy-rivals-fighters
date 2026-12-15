@@ -135,7 +135,7 @@ func crear_nodo(padre: Node3D) -> void:
 		tam *= GR.ESC_ENEMIGO if clase() != "roca" else 1.5
 	_tam_vis = tam
 	modelo = Modelos.instancia(mk, tam)
-	modelo.rotation_degrees.y = 180.0          # los enemigos miran hacia abajo
+	modelo.rotation_degrees.y = 180.0 + float(datos_jefe.get("giro", 0.0)) if jefe else 180.0   # miran hacia abajo
 	nodo.add_child(modelo)
 	# capa encima del casco: contraluz de su color, destello de daño teñido, energía y grietas
 	var cs: Array = GR.COLOR.get(fac, GR.COLOR["imperio"])
@@ -388,6 +388,11 @@ func _mover(dt: float) -> void:
 		"persigue":
 			var obj: Vector2 = juego.objetivo(pos)
 			vel = Vector2(clampf((obj.x - pos.x) * 1.5, -v * 0.7, v * 0.7), v * 0.8)
+	# abajo está el jugador y el HUD: las naves que bajan se abren a los lados y salen por ahí
+	if not jefe and tipo != "cruza" and pos.y > GR.ALTO * 0.62 and clase() != "roca":
+		var lado3 := -1.0 if pos.x < GR.ANCHO * 0.5 else 1.0
+		var k3 := clampf((pos.y - GR.ALTO * 0.62) / (GR.ALTO * 0.15), 0.0, 1.0)
+		vel = Vector2(lerpf(vel.x, lado3 * maxf(v, 160.0) * 1.6, k3), vel.y * (1.0 - 0.85 * k3))
 	pos += vel * dt
 	var margen := 120.0
 	if pos.y > GR.ALTO + 60.0 or (entro and (pos.x < -margen or pos.x > GR.ANCHO + margen)) or pos.y < -900.0:

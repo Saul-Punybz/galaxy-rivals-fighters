@@ -42,7 +42,7 @@ func _ready() -> void:
 	add_child(capa)
 	if args.has("prueba"):
 		var p := Pruebas.new()
-		var fallas := p.correr(self)
+		var fallas: int = await p.correr(self)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		get_tree().quit(1 if fallas > 0 else 0)
@@ -171,14 +171,14 @@ func _limpiar() -> void:
 func _nueva_pantalla(con_fondo := true) -> Control:
 	_limpiar()
 	pantalla = Control.new()
-	pantalla.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pantalla.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	capa.add_child(pantalla)
 	# transición: la pantalla nueva entra fundiéndose
 	pantalla.modulate.a = 0.0
 	create_tween().tween_property(pantalla, "modulate:a", 1.0, 0.3)
 	if con_fondo:
 		var f := FondoMenu.new()
-		f.set_anchors_preset(Control.PRESET_FULL_RECT)
+		f.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		pantalla.add_child(f)
 	return pantalla
 
@@ -370,7 +370,7 @@ func seleccion(nivel: int) -> void:
 func cooperativo(nivel: int) -> void:
 	var p := _nueva_pantalla()
 	var s := Seleccion.new()
-	s.set_anchors_preset(Control.PRESET_FULL_RECT)
+	s.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	s.nivel = nivel
 	p.add_child(s)
 	s.listo.connect(func(naves: Array, disps: Array, dif: String) -> void:
@@ -392,7 +392,7 @@ func _iniciar_juego() -> void:
 		if juego != null and is_instance_valid(juego):
 			juego.queue_free()
 		juego = Juego.new()
-		juego.set_anchors_preset(Control.PRESET_FULL_RECT)
+		juego.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		capa.add_child(juego)
 		if _auto:
 			juego.bot = Bot.new()
@@ -418,7 +418,7 @@ func _pantalla_carga(nivel: int, luego: Callable) -> void:
 	var p := _nueva_pantalla(false)
 	var fondo := ColorRect.new()
 	fondo.color = Estilo.NEGRO
-	fondo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fondo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	p.add_child(fondo)
 	var raza_j1: String = Jugador.NAVES[cfg_partida["naves"][0]]["raza"]
 	var d := Niveles.nivel(nivel, raza_j1)
@@ -527,10 +527,10 @@ func _reanudar() -> void:
 func _overlay() -> Control:
 	_cerrar_overlay()
 	overlay = Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var fondo := ColorRect.new()
 	fondo.color = Color(0, 0, 0, 0.72)
-	fondo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fondo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.add_child(fondo)
 	if juego != null and is_instance_valid(juego):
 		# columna sólida a la izquierda: el menú no se encima a los paneles de los jugadores

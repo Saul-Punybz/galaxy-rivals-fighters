@@ -103,6 +103,8 @@ var max_simultaneas := 0
 var tope_enemigas := MAX_ENEMIGAS       # se baja en calidad BAJA
 var vel_mult := 1.0                     # dificultad: velocidad de las balas enemigas
 var raza_actual := 0.0                  # quién dispara ahora (Patrones): 0 Imperio 1 Marchitos 2 Brotes 3 Custodios 4 Cristal
+var forma_forzada := -1                # Patrones: forma propia de la raza para este disparo
+var radio_k := 1.0
 var nivel_actual := 0.0                 # nivel de ARMA de quien dispara (dibujo de las balas del jugador)
 const RAZA_IDX := {"imperio": 0.0, "marchitos": 1.0, "brotes": 2.0, "custodios": 3.0, "cristal": 4.0}
 
@@ -164,9 +166,9 @@ func enemiga(p: Vector2, v: Vector2, forma_: int, color: Color, radio := 5.0) ->
 	ene.pos[i] = p
 	ene.base[i] = p
 	ene.vel[i] = v * vel_mult
-	ene.forma[i] = forma_
+	ene.forma[i] = forma_ if forma_forzada < 0 else forma_forzada
 	ene.col[i] = color
-	ene.rad[i] = radio
+	ene.rad[i] = radio * radio_k
 	ene.ex[i] = raza_actual
 	return i
 

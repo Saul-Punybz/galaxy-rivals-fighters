@@ -14,6 +14,14 @@ const NOMBRES := ["apuntado", "anillo", "espiral", "espiral_doble", "muro", "llu
 	"gravedad", "laser", "barrido", "rafaga", "flor", "rejilla", "retardo", "amarre", "relampago", "cortina"]
 
 
+## Variantes de forma/tamaño por raza y patrón: [forma (-1 = la del arma), escala del radio]
+const VARIANTES := {
+	"marchitos": {"seno": [4, 1.0], "anillo": [0, 1.35], "espiral_doble": [2, 0.85], "racimo": [0, 1.5], "apuntado": [3, 0.9]},
+	"imperio": {"anillo": [2, 1.0], "espiral": [1, 0.9], "racimo": [0, 1.4], "muro": [0, 1.0]},
+	"brotes": {"flor": [2, 0.9], "racimo": [0, 1.3], "rafaga": [3, 1.0], "lluvia": [3, 0.8]},
+}
+
+
 static func _color(juego, faccion: String, w: Dictionary) -> Color:
 	var cs: Array = GR.COLOR.get(faccion, GR.COLOR[GR.IMPERIO])
 	return cs[int(w.get("c", 0)) % 2]
@@ -28,6 +36,10 @@ static func _n(juego, w: Dictionary, base: int) -> int:
 static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dictionary) -> int:
 	var b: Balas = juego.balas
 	b.raza_actual = float(Balas.RAZA_IDX.get(faccion, 0.0))
+	# cada raza tiene 2-3 formas y tamaños según el patrón (no todas sus balas iguales)
+	var vf: Array = VARIANTES.get(faccion, {}).get(String(w["p"]), [-1, 1.0])
+	b.forma_forzada = int(vf[0])
+	b.radio_k = float(vf[1])
 	var col := _color(juego, faccion, w)
 	var forma := int(w.get("f", 0))
 	var v := float(w.get("v", 160.0))

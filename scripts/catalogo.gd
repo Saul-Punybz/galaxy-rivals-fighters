@@ -153,7 +153,7 @@ static func arma(fac: String, nombre: String, cd: float, extra := {}) -> Diction
 ## Escala de cada jefe en pantalla: los Titanes ocupan ~la mitad del alto, los edificios jefe
 ## ~30 % del ancho (16:9), los intermedios algo más de la mitad de eso. Todo lo que cuelga del
 ## jefe (piezas, bocas, radios, altura) crece con él.
-const ESCALA_JEFE := {"titan": 1.45, "plataforma": 2.3, "astillero_grande": 1.4, "nucleo": 1.6, "piramide": 2.0,
+const ESCALA_JEFE := {"titan": 1.35, "plataforma": 2.3, "astillero_grande": 1.4, "nucleo": 1.6, "piramide": 2.0,
 	"corona": 1.2, "ciudadela": 1.3, "singularidad": 1.1, "plataforma_inter": 2.0, "generador_inter": 2.4,
 	"astillero_inter": 1.5, "deposito_inter": 1.85, "corona_inter": 2.0, "prisma_inter": 2.2}
 
@@ -167,7 +167,14 @@ static func jefe(clave: String, fac: String, acto := 1) -> Dictionary:
 	d["tam"] = float(d["tam"]) * k
 	d["r"] = float(d["r"]) * k
 	# arriba, con la parte de arriba dentro de la pantalla (debajo de la barra del jefe)
-	d["y"] = maxf(float(d["y"]), float(d["tam"]) * 9.5 + 34.0)
+	# la Catacumba es larga y angosta: se pone de lado y más grande para que imponga
+	if clave == "titan" and d["fac"] == "marchitos":
+		d["giro"] = 90.0
+		d["tam"] = float(d["tam"]) * 1.25
+		d["r"] = float(d["r"]) * 1.2
+		d["y"] = 230.0
+	else:
+		d["y"] = maxf(float(d["y"]), float(d["tam"]) * 9.5 + 60.0)
 	for p in d.get("piezas", []):
 		p["off"] = (p["off"] as Vector2) * k
 		p["r"] = float(p["r"]) * k
@@ -180,6 +187,17 @@ static func jefe(clave: String, fac: String, acto := 1) -> Dictionary:
 	for f in d["fases"]:
 		for w in f["armas"]:
 			_escalar_arma(w, k)
+	if d.has("giro"):
+		# de lado: bocas y piezas giran con el casco (lo largo pasa a ser lo ancho)
+		var kg := float(d["tam"]) / (float(d["tam"]) / 1.25)
+		for p in d.get("piezas", []):
+			var o: Vector2 = p["off"]
+			p["off"] = Vector2(o.y, -o.x) * kg
+		for f in d["fases"]:
+			for w in f["armas"]:
+				if w.has("off"):
+					var o2: Vector2 = w["off"]
+					w["off"] = Vector2(o2.y * kg, o2.x * 0.5)
 	return d
 
 
