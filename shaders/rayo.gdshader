@@ -16,7 +16,37 @@ void fragment() {
 	float cola = smoothstep(0.0, 0.03, UV.y) * smoothstep(1.0, 0.96, UV.y);
 	float sem = estado.w * 31.0;
 	vec3 c;
-	if (estado.x > 1.5) {
+	if (estado.x > 2.5) {
+		// MARCHITO (Osario): rayo de gas corrosivo. Funda de gas violeta oscuro mordida por la erosión,
+		// tramos espesos que corren de la boca al blanco (más seguidos con la carga), vetas de bilis y
+		// un hilo claro lila que se engrosa al cargar. k = carga 0..1 (estado.x = 3 + k).
+		// tramo de trenza (estado.x = 5 + k): sin puntas; estado.w = desplazamiento a lo largo
+		float tramo = step(4.5, estado.x);
+		float k = clamp(estado.x - 3.0 - 2.0 * tramo, 0.0, 1.0);
+		y += tramo * estado.w * 31.0;
+		sem *= 1.0 - tramo;
+		float t = TIME;
+		float n1 = vruido(vec2(x * 2.2 + sem, y * 1.1 - t * (6.0 + 6.0 * k)));
+		float n2 = vruido(vec2(x * 5.5 - sem, y * 2.7 - t * (11.0 + 8.0 * k)));
+		float n = n1 * 0.6 + n2 * 0.4;
+		float tramos = 0.5 + 0.5 * sin(y * (1.6 + 1.4 * k) - t * (9.0 + 14.0 * k) + sem);
+		float grueso = 0.78 + 0.22 * tramos;
+		float boca = mix(mix(0.3, 1.0, smoothstep(0.0, 1.4, y)), 1.0, tramo);     // nace estrecho: no tapa la proa
+		x /= boca;
+		float funda_f = (grueso - abs(x)) + (n - 0.5) * 0.9;
+		float funda = smoothstep(0.0, 0.16, funda_f);
+		float interior = smoothstep(0.25, 0.7, funda_f);
+		float vetas = smoothstep(0.09, 0.0, abs(x - sin(y * 1.9 - t * 8.0 + sem) * 0.42)) * 0.5
+			+ smoothstep(0.07, 0.0, abs(x + sin(y * 1.5 - t * 7.0 + sem * 2.0) * 0.36)) * 0.35;
+		float hilo = exp(-x * x * mix(70.0, 22.0, k));
+		vec3 violeta = color.rgb;
+		vec3 oscuro = vec3(0.22, 0.07, 0.36);
+		vec3 lila = vec3(0.74, 0.58, 1.0);
+		c = mix(oscuro, violeta * (0.75 + 0.35 * tramos), interior) * funda * (0.55 + 0.25 * k)
+			+ violeta * vetas * funda * (0.5 + 0.4 * k)
+			+ lila * hilo * (0.3 + 0.35 * k) * (0.8 + 0.2 * tramos);
+		cola = mix(smoothstep(0.0, 0.5, y) * smoothstep(1.0, 0.9, UV.y), smoothstep(0.0, 0.6, y), tramo);
+	} else if (estado.x > 1.5) {
 		// SOLAR (Imperio: rayo cargado, foco y bomba). Haces finos que nacen separados en la boca, se
 		// trenzan y convergen en el rayo central; filo naranja nítido, cuerpo dorado translúcido con
 		// flujo que avanza, núcleo claro estrecho. Los extremos se desvanecen (nunca cortados).

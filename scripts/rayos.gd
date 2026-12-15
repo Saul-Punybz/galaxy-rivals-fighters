@@ -131,10 +131,18 @@ func dibujar() -> void:
 		if savia:
 			_dibujar_savia(mi, r, a2, f, GR.recortar(a2, f, float(r["largo"])), pega)
 			continue
+		var marchito := String(r.get("estilo", "")) == "marchito"
 		if part != null:
 			var c0: Color = r["color"]
 			var w0: float = float(r["ancho"])
-			if on and solar:
+			if on and marchito and r.get("tramo", false):
+				pass
+			elif on and marchito:
+				# sin fogonazo en la boca (no tapa la nave); en el blanco, una mancha de corrosión que crece con la carga
+				if pega:
+					var kc := float(r.get("carga", 0.0))
+					part.marca(a2 + f * largo, w0 * (1.6 + 1.6 * kc) + 12.0, Color(c0.darkened(0.2), 0.35 + 0.25 * kc), 1.0, Particulas.ASCUA)
+			elif on and solar:
 				if pega:
 					part.marca(a2 + f * largo, minf(w0 * 1.4 + 10.0, 40.0), c0, 0.5, Particulas.ASCUA)
 					if randf() < 0.25:
@@ -155,7 +163,11 @@ func dibujar() -> void:
 		mi.set_instance_shader_parameter("color", c)
 		if not r.has("sem"):
 			r["sem"] = randf()
-		mi.set_instance_shader_parameter("estado", Vector4((2.0 if solar else 1.0) if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if r["enemigo"] else 0.75), largo, r["sem"]))
+		# marchito: 3 + carga · tramo de una trenza (sin puntas, el ruido sigue de un tramo a otro): 5 + carga
+		var modo := ((5.0 if r.get("tramo", false) else 3.0) + clampf(float(r.get("carga", 0.0)), 0.0, 0.99)) if marchito else (2.0 if solar else 1.0)
+		if r.get("oculto", false):
+			mi.visible = false                # rayo de daño escondido dentro de otro dibujo (la quemadura sí queda)
+		mi.set_instance_shader_parameter("estado", Vector4(modo if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if r["enemigo"] else 0.75), largo, r["sem"]))
 
 
 ## Rayo de savia (Brotes): sostenido, pulsa de grosor, no se corta en el blanco (atraviesa) y deja

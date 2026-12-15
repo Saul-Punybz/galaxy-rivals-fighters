@@ -616,8 +616,11 @@ func _choques(dt: float) -> void:
 				elif d < float(r["ancho"]) * 0.9 + j.hitbox():
 					_golpe(j, DANO_RAYO)
 		elif float(r["dps"]) > 0.0:
-			for e in enemigos:
-				_rayo_contra(r, e, dt)
+			if r.get("primero", false):
+				_rayo_primero(r, dt)
+			else:
+				for e in enemigos:
+					_rayo_contra(r, e, dt)
 	# balas enemigas contra jugadores (y roce)
 	var jp := PackedVector2Array()
 	var jr := PackedFloat32Array()
@@ -652,7 +655,13 @@ func _pegar(q: Vector2, radio: float, dano: float, dueno: int, corr: float, col 
 	for e in _cols[c]:
 		if e.toca(q, radio):
 			e.recibir(dano * fuerza * (_k_jefe(dueno) if e.jefe else 1.0), q, dueno, corr)
-			if dibujar and particulas != null and randf() < 0.6:
+			var marchito: bool = dueno >= 0 and dueno < jugadores.size() and (jugadores[dueno] as Jugador).raza == "marchitos"
+			if dibujar and marchito and randf() < 0.35:
+				# disparo marchito: bocanada de gas violeta mate (sin núcleo claro) y una astilla de hueso
+				efectos.gas(q, clampf(18.0 + dano * 2.0, 18.0, 40.0), Color(0.26, 0.1, 0.4), Color(0.6, 0.26, 1.0), 0.15, 0.4, Vector2(randf_range(-20, 20), -15), 0.8, 1.3, 0.5)
+				if particulas != null:
+					particulas.chispa(q, Vector2.from_angle(randf_range(0.3, 2.8)) * randf_range(160, 300), 8.0, Color(0.92, 0.86, 0.72) * 0.6, 0.22)
+			elif dibujar and not marchito and particulas != null and randf() < 0.6:
 				# impacto: gas y chispas del color del arma, más fuerte con más daño
 				particulas.impacto(q, Color(col, 1.0), clampf(0.6 + dano * 0.12, 0.6, 1.8), Vector2(0, 1))
 			if randf() < 0.25:
@@ -686,6 +695,41 @@ func _rayo_contra(r: Dictionary, e: Enemigo, dt: float) -> void:
 		if dibujar and randf() < 0.35:
 			var pc: Vector2 = (r["o"] as Vector2) + Vector2.from_angle(r["ang"]) * dd
 			particulas.chispa(pc, Vector2.from_angle(float(r["ang"]) + PI + randf_range(-1.2, 1.2)) * randf_range(200, 380), randf_range(10, 20), r["color"], 0.18)
+
+
+## Rayo que solo pega a la primera unidad (cuerpo o pieza) que cruza. Deja en el rayo `blanco`
+## (Enemigo o null), `blanco_pz` (índice de la pieza, -1 = cuerpo) y `blanco_p` (punto de contacto),
+## para que su dueño cuente cuánto tiempo lleva pegado (Osario).
+func _rayo_primero(r: Dictionary, dt: float) -> void:
+	var o: Vector2 = r["o"]
+	var f := Vector2.from_angle(r["ang"])
+	var ancho := float(r["ancho"])
+	var mejor: Enemigo = null
+	var mejor_pz := -1
+	var mejor_d := INF
+	var mejor_p := Vector2.ZERO
+	for e in enemigos:
+		if e.muerto or e.muriendo >= 0.0 or (e.jefe and e.invul > 50.0):
+			continue
+		for k in e.piezas.size():
+			var pz: Dictionary = e.piezas[k]
+			if pz["viva"]:
+				var pp: Vector2 = e.pos + (pz["off"] as Vector2)
+				var d := (pp - o).dot(f)
+				if d > -float(pz["r"]) and d < mejor_d and Rayos.distancia(r, pp) < float(pz["r"]) + ancho:
+					mejor = e; mejor_pz = k; mejor_d = d; mejor_p = pp
+		var d2: float = (e.pos - o).dot(f)
+		if d2 > -e.r and d2 < mejor_d and Rayos.distancia(r, e.pos) < e.r + ancho:
+			mejor = e; mejor_pz = -1; mejor_d = d2; mejor_p = e.pos
+	r["blanco"] = mejor
+	r["blanco_pz"] = mejor_pz
+	if mejor == null:
+		return
+	r["blanco_p"] = mejor_p
+	var dano := float(r["dps"]) * dt * fuerza * (_k_jefe(int(r["dueno"])) if mejor.jefe else 1.0)
+	mejor.recibir(dano, mejor_p, int(r["dueno"]), float(r.get("corr", 0.0)) * dt * 2.0)
+	r["golpe_t"] = rayos.reloj
+	r["golpe_d"] = maxf(0.0, mejor_d - (mejor.r if mejor_pz < 0 else float(mejor.piezas[mejor_pz]["r"])) * 0.6)
 
 
 ## Daño contra jefes por nave: empareja cuánto tarda cada nave en tumbar un jefe
