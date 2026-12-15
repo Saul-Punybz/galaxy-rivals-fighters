@@ -28,6 +28,7 @@ var nivel: Dictionary = {}
 var num := 1
 var dificultad := "normal"
 var dens := 1.0
+var dens_extra := 1.0
 var vel_k := 1.0
 var cad_k := 1.0
 var hp_k := 1.0
@@ -194,9 +195,9 @@ func cargar_nivel(n: int) -> void:
 	nivel = Niveles.nivel(num, raza_j1)
 	var d: Dictionary = DIFICULTAD[dificultad]
 	var curva := float(num - 1) / float(Niveles.TOTAL - 1)
-	dens = float(d["dens"]) * lerpf(0.85, 1.3, curva)
-	vel_k = float(d["vel"]) * lerpf(0.92, 1.12, curva)
-	cad_k = float(d["cad"]) * lerpf(0.9, 1.2, curva)
+	dens = float(d["dens"]) * lerpf(1.1, 1.6, curva)
+	vel_k = float(d["vel"]) * lerpf(0.95, 1.15, curva)
+	cad_k = float(d["cad"]) * lerpf(1.2, 1.6, curva)
 	hp_k = lerpf(1.0, 1.9, curva)
 	balas.vel_mult = vel_k
 	for e in enemigos:
@@ -362,7 +363,7 @@ func _director(dt: float) -> void:
 
 
 func _escalar_jefe(e: Enemigo) -> void:
-	var k := lerpf(1.0, 1.35, float(num - 1) / 11.0) * (0.75 if dificultad == "asistido" else 1.0)
+	var k := lerpf(1.8, 2.4, float(num - 1) / 11.0) * (0.7 if dificultad == "asistido" else 1.0)
 	for f in e.fases:
 		f["hp"] = float(f["hp"]) * k
 	e.hpmax *= k
@@ -698,12 +699,28 @@ func _soltar(tipo: String, p: Vector2, sub := "") -> void:
 			c = Jugador.INJERTO_COLOR.get(sub, Color.WHITE)
 		elif tipo == "chispa":
 			c = Color(0.7, 0.95, 1.0)
-		mi.material_override = Modelos._mat(c, 0.0, 1.0, 3.5)
+		mi.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if tipo == "injerto":
 			mi.scale = Vector3(1.4, 1.4, 1.4)
-		raiz_ent.add_child(mi)
-		it["nodo"] = mi
+		var raiz := Node3D.new()
+		raiz.add_child(mi)
+		mi.rotation_degrees = Vector3(0, 0, 0)
+		mi.position = Vector3(0, 0.6, 0)
+		var halo := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(2, 2)
+		halo.mesh = q
+		var hm := ShaderMaterial.new()
+		hm.shader = load("res://shaders/gas_luz.gdshader")
+		halo.material_override = hm
+		halo.set_instance_shader_parameter("tinte", c)
+		halo.set_instance_shader_parameter("estado", Vector4(0.1, randf(), 1, 0.45))
+		halo.scale = Vector3.ONE * (1.2 if tipo == "nucleo" else 1.7)
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		raiz.add_child(halo)
+		raiz_ent.add_child(raiz)
+		it["nodo"] = raiz
 	items.append(it)
 
 
@@ -770,7 +787,7 @@ func dibujar_todo() -> void:
 		if it["nodo"] != null and is_instance_valid(it["nodo"]):
 			var n: Node3D = it["nodo"]
 			n.position = GR.a3d(it["pos"], 0.5)
-			n.rotation.y = float(it["t"]) * 3.0
+			(n.get_child(0) as Node3D).rotation = Vector3(0.6, float(it["t"]) * 3.0, 0.0)
 	balas.dibujar_todo()
 	rayos.dibujar()
 	if camara != null:

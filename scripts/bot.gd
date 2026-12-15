@@ -52,6 +52,7 @@ func decidir(juego, j: Jugador) -> Dictionary:
 			if not e.jefe and e.clase() == "nave" and pf.distance_to(e.pos) < e.r + 24.0:
 				pel += 2000.0
 		pel += absf(pf.x - meta_x) * 0.6 + absf(pf.y - meta_y) * 0.4
+		pel += maxf(0.0, 480.0 - pf.y) * 8.0
 		pel += maxf(0.0, 40.0 - pf.x) * 20.0 + maxf(0.0, pf.x - (GR.ANCHO - 40.0)) * 20.0
 		if d == _ultima:
 			pel -= 3.0

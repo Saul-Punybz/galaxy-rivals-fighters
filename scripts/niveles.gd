@@ -161,7 +161,7 @@ static func _oleadas(fac: String, etapa: String, acto: int, n: int) -> Array:
 					ev.append(_ev(t, P["convoy"], 3, "fila", 0.0, {"tipo": "cruza", "y": rng.randf_range(110, 260), "lado": -1 if rng.randf() < 0.5 else 1, "v": 85}, false, 110.0))
 				else:
 					ev.append(_ev(t, P["apresadora"], 2, "par", x, {"tipo": "entra", "y": 140, "espera": 4.0, "v": 90}, true, 260.0))
-		t += rng.randf_range(3.2, 4.6) * (0.82 if dos else 1.0)
+		t += rng.randf_range(2.4, 3.4) * (0.82 if dos else 1.0)
 	# debut garantizado de la etapa (por si el azar no lo trajo)
 	match etapa:
 		"afueras": ev.append(_ev(6.0, P["torreta"], 2, "linea", 0.5, {"tipo": "fijo"}, true, 200.0))
@@ -207,7 +207,7 @@ static func _oleadas_neutral(n: int) -> Array:
 				ev.append(_ev(t, "cristal_lanza", 2, "par", x, {"tipo": "entra", "y": 180, "espera": 5.0, "v": 60}, false, 240.0))
 			else:
 				ev.append(_ev(t, "cristal_esquirla", 6, "columna", x, {"tipo": "arco", "lado": -1 if x < 0.5 else 1, "v": 190}))
-		t += rng.randf_range(3.0, 4.3)
+		t += rng.randf_range(2.3, 3.2)
 	match n:
 		9: ev.append(_ev(5.0, "custodios_piramide", 1, "linea", 0.5, {"tipo": "entra", "y": 170, "espera": 6.0, "v": 50}, true))
 		10: ev.append(_ev(4.0, "custodios_esquirla", 8, "v", 0.5, {"tipo": "arco", "lado": 1, "v": 180}, true))

@@ -64,7 +64,7 @@ static func crear(j, clave_: String, p: Vector2, mov_: Dictionary, elite_ := fal
 	e.r = float(e.info["r"])
 	e.pts = int(e.info["pts"]) * (3 if elite_ else 1)
 	for w in e.info["armas"]:
-		e.armas.append({"w": w, "cd": float(w["cd"]) * randf_range(0.4, 1.0) + 0.4, "est": {}})
+		e.armas.append({"w": w, "cd": float(w["cd"]) * randf_range(0.2, 0.6) + 0.25, "est": {}})
 	e._x0 = p.x
 	return e
 
@@ -167,8 +167,8 @@ func _marca_elite() -> void:
 	hm.shader = load("res://shaders/gas_luz.gdshader")
 	halo.material_override = hm
 	halo.set_instance_shader_parameter("tinte", c)
-	halo.set_instance_shader_parameter("estado", Vector4(0.15, randf(), 1, 0.7))
-	halo.scale = Vector3.ONE * r * 2.2 * GR.K
+	halo.set_instance_shader_parameter("estado", Vector4(0.15, randf(), 1, 0.32))
+	halo.scale = Vector3.ONE * r * 1.6 * GR.K
 	halo.position = Vector3(0, -0.5, 0)
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	nodo.add_child(halo)
@@ -201,7 +201,7 @@ func actualizar_nodo() -> void:
 	if not jefe and clase() == "nave":
 		var inclin := clampf(vel.x / 300.0, -0.5, 0.5)
 		modelo.rotation = Vector3(0, PI, -inclin)
-	_overlay.albedo_color.a = clampf(_flash, 0.0, 0.8)
+	_overlay.albedo_color.a = clampf(_flash, 0.0, 0.3 if jefe else 0.55)
 	var rombo := nodo.get_node_or_null("Rombo")
 	if rombo != null:
 		rombo.rotation.y = t * 3.0
@@ -230,7 +230,7 @@ func clase() -> String:
 
 func paso(dt: float) -> void:
 	t += dt
-	_flash = maxf(0.0, _flash - dt * 6.0)
+	_flash = maxf(0.0, _flash - dt * 9.0)
 	for p in piezas:
 		p["flash"] = maxf(0.0, float(p["flash"]) - dt * 6.0)
 	if jefe:
@@ -296,7 +296,7 @@ func _mover(dt: float) -> void:
 
 func _armas(dt: float, lista: Array, o: Vector2) -> void:
 	for a in lista:
-		a["cd"] = float(a["cd"]) - dt * float(juego.cad_k)
+		a["cd"] = float(a["cd"]) - dt * float(juego.cad_k) * (1.3 if jefe else 1.0)
 		if float(a["cd"]) > 0.0:
 			continue
 		var w: Dictionary = a["w"]
@@ -308,7 +308,9 @@ func _armas(dt: float, lista: Array, o: Vector2) -> void:
 			"reanimar":
 				juego.reanimar(desde, int(w.get("n", 2)))
 			_:
+				juego.dens_extra = 1.5 if jefe and not inter else (1.25 if jefe else 1.0)
 				Patrones.disparar(juego, fac, desde, w, a["est"])
+				juego.dens_extra = 1.0
 				# el rayo sigue a quien lo disparó
 				if a["est"].has("rayo"):
 					var ry: Dictionary = a["est"]["rayo"]
@@ -469,7 +471,7 @@ func recibir(dano: float, p: Vector2, dueno := -1, corrosion := 0.0, flash := tr
 		fase_hp -= dano
 		hp -= dano
 		if flash:
-			_flash = 0.45
+			_flash = maxf(_flash, 0.3)
 		if corrosion > 0.0:
 			corroer(1, corrosion, dueno)
 		return true

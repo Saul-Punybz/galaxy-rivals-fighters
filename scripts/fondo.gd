@@ -154,6 +154,8 @@ func _planeta(tipo: String, luna: bool) -> void:
 	m.shader = load("res://shaders/planet.gdshader")
 	m.set_shader_parameter("seed", randf() * 9.0 + 1.0)
 	m.set_shader_parameter("to_sun", Vector3(-0.6, 0.6, -0.4))
+	m.set_shader_parameter("dim", 0.2)
+	m.set_shader_parameter("ice", Color(0.45, 0.48, 0.55))
 	match tipo:
 		"roca":
 			m.set_shader_parameter("sea_level", 0.2)
@@ -175,10 +177,10 @@ func _planeta(tipo: String, luna: bool) -> void:
 			m.set_shader_parameter("land_high", Color(0.1, 0.16, 0.13))
 			m.set_shader_parameter("city_amount", 0.0)
 	mi.material_override = m
-	var tam := randf_range(9.0, 13.0)
+	var tam := randf_range(6.0, 8.5)
 	mi.scale = Vector3.ONE * tam
 	var lado := -1.0 if randf() < 0.5 else 1.0
-	mi.position = Vector3(lado * randf_range(7, 12), -38, -GR.ALTO * GR.zs() * 0.4)
+	mi.position = Vector3(lado * randf_range(9, 13), -38, -GR.ALTO * GR.zs() * 0.55)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	_moviles.append({"n": mi, "v": 0.45, "giro": Vector3(0, 0.03, 0), "reaparece": false})
@@ -225,8 +227,10 @@ func _ruinas(n: int, c: Color, cristal: bool) -> void:
 	mat.metallic = 0.3 if not cristal else 0.1
 	mat.roughness = 0.6 if not cristal else 0.15
 	if cristal:
+		# esquirlas oscuras de doble punta: fondo, nunca más brillantes que las balas
+		mat.albedo_color = c * 0.35
 		mat.emission_enabled = true
-		mat.emission = c * 0.4
+		mat.emission = c * 0.08
 	var cil := CylinderMesh.new()
 	cil.top_radius = 0.0 if cristal else 0.35
 	cil.bottom_radius = 0.4
@@ -237,6 +241,14 @@ func _ruinas(n: int, c: Color, cristal: bool) -> void:
 		mi.mesh = cil
 		mi.material_override = mat
 		mi.scale = Vector3.ONE * randf_range(0.5, 1.8)
+		if cristal:
+			mi.scale = Vector3(1, 2.2, 1) * randf_range(0.35, 1.1)
+			var otra := MeshInstance3D.new()
+			otra.mesh = cil
+			otra.material_override = mat
+			otra.rotation.x = PI
+			otra.position.y = -2.0
+			mi.add_child(otra)
 		mi.position = Vector3(randf_range(-18, 18), randf_range(-26, -10), randf_range(-40, 40))
 		mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

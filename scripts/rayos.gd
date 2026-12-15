@@ -110,4 +110,4 @@ func dibujar() -> void:
 		mi.transform = Transform3D(Basis(bx, Vector3.UP, bz), o)
 		var c: Color = r["color"]
 		mi.set_instance_shader_parameter("color", c)
-		mi.set_instance_shader_parameter("estado", Vector4(1.0 if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if on else 1.0), 0.0, 0.0))
+		mi.set_instance_shader_parameter("estado", Vector4(1.0 if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if r["enemigo"] else 0.6), 0.0, 0.0))

@@ -24,5 +24,5 @@ void fragment() {
 	float r = length(p) + (n - 0.5) * 0.5;
 	float cuerpo = exp(-r * r * 3.2);
 	float vida = 1.0 - smoothstep(0.2, 1.0, estado.x);
-	ALBEDO = tinte.rgb * cuerpo * vida * estado.w;
+	ALBEDO = tinte.rgb * cuerpo * vida * estado.w * smoothstep(1.0, 0.6, length(p));
 }

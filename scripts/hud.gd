@@ -14,22 +14,22 @@ func _ready() -> void:
 
 
 func maquetar() -> void:
-	pass
 	var campo: Rect2 = juego.rect_campo()
 	_rects.clear()
 	var n: int = juego.jugadores.size() if not juego.jugadores.is_empty() else (juego.config.get("naves", []) as Array).size()
-	var vertical := size.y > size.x
+	var tam: Vector2 = juego.size
+	var vertical := tam.y > tam.x
 	if vertical:
 		var alto := maxf(60.0, campo.position.y - 8.0)
 		for i in n:
-			var w := size.x / maxf(n, 1)
+			var w := tam.x / maxf(n, 1)
 			_rects.append(Rect2(i * w + 4, 4, w - 8, alto))
 	else:
 		var ancho_lado := campo.position.x - 24.0
 		var w2 := clampf(ancho_lado, 160.0, 400.0)
 		var izq_x := campo.position.x - 12.0 - w2
 		var der_x := campo.end.x + 12.0
-		var h := minf(330.0, (size.y - 36.0) * 0.5)
+		var h := minf(330.0, (tam.y - 36.0) * 0.5)
 		var sitios := [Rect2(izq_x, 12, w2, h), Rect2(der_x, 12, w2, h), Rect2(izq_x, 24 + h, w2, h)]
 		for i in n:
 			_rects.append(sitios[i])

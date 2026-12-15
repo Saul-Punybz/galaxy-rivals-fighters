@@ -53,6 +53,33 @@ func _ready() -> void:
 	if args.has("auto") or args.has("nivel") or args.has("final") or args.has("jefe") or args.has("nave") or args.has("raza"):
 		_auto = args.has("auto")
 		_empezar_directo()
+		if String(args.get("pantalla", "")) == "pausa":
+			# solo para capturas: pausa sola a los 6 s, guarda la imagen y sale
+			await get_tree().create_timer(6.0).timeout
+			pausa()
+			await get_tree().create_timer(0.5).timeout
+			await _guardar_captura("pausa")
+			get_tree().quit()
+	elif args.has("pantalla"):
+		# solo para capturas: abre una pantalla directo
+		match String(args["pantalla"]):
+			"seleccion":
+				seleccion(1)
+				var sel: Seleccion = pantalla.get_child(pantalla.get_child_count() - 1)
+				await get_tree().process_frame
+				sel._entrar("teclado")
+				sel._entrar("pad:7")
+				sel.slots[1]["raza"] = 1
+				sel.slots[1]["nave"] = 1
+				sel._refrescar()
+			"records":
+				records()
+			"opciones":
+				opciones(portada)
+			"niveles":
+				niveles()
+			_:
+				portada()
 	else:
 		portada()
 
@@ -319,7 +346,6 @@ func _iniciar_juego() -> void:
 		juego = Juego.new()
 		juego.set_anchors_preset(Control.PRESET_FULL_RECT)
 		capa.add_child(juego)
-		juego.size = capa.get_viewport().get_visible_rect().size
 		if _auto:
 			juego.bot = Bot.new()
 		juego.manual = _rapido or _auto
@@ -384,10 +410,12 @@ func _process(delta: float) -> void:
 			pass
 	elif juego != null and is_instance_valid(juego) and not juego.pausado:
 		_t_juego += delta
+	elif juego == null:
+		_t_juego += delta
 	# capturas
 	if not _capturas.is_empty() and _t_juego >= float(_capturas[0]):
 		_capturas.pop_front()
-		_guardar_captura("auto")
+		await _guardar_captura("auto")
 		if _capturas.is_empty():
 			_salir_auto()
 
@@ -408,6 +436,7 @@ func _input(ev: InputEvent) -> void:
 func _guardar_captura(prefijo: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://capturas"))
 	var nombre := "res://capturas/%s_%s_n%02d_%05.1f.png" % [prefijo, Time.get_datetime_string_from_system().replace(":", "-"),
@@ -452,6 +481,14 @@ func _overlay() -> Control:
 	fondo.color = Color(0, 0, 0, 0.72)
 	fondo.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.add_child(fondo)
+	if juego != null and is_instance_valid(juego):
+		# columna sólida a la izquierda: el menú no se encima a los paneles de los jugadores
+		var ancho := maxf(juego.size.x, 1.0)
+		var col := ColorRect.new()
+		col.color = Color(0.02, 0.02, 0.025, 0.97)
+		col.anchor_bottom = 1.0
+		col.anchor_right = clampf(juego.rect_campo().position.x / ancho, 0.3, 0.5)
+		overlay.add_child(col)
 	capa.add_child(overlay)
 	return overlay
 

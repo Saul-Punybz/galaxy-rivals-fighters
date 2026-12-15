@@ -14,7 +14,8 @@ uniform float noise_scale = 2.0;
 uniform float city_amount = 1.0;
 uniform vec3 to_sun = vec3(0.0, 1.0, 0.0);
 uniform float lava = 0.0;      // 0 = normal · 1 = planeta volcánico (roca negra y ríos de lava)
-uniform float cracks = 0.0;    // grietas rojas que se abren mientras lo atacan
+uniform float cracks = 0.0;
+uniform float dim = 1.0;      // Fighters: el planeta va de fondo, más oscuro que las balas    // grietas rojas que se abren mientras lo atacan
 
 varying vec3 obj_pos;
 
@@ -90,4 +91,6 @@ void fragment() {
 	float flick = 0.75 + 0.25 * sin(TIME * 2.3 + h * 40.0);
 	float hot = max(rivers * lava + smoothstep(0.9, 0.985, ridge) * lava * 0.18, rivers * cracks);
 	EMISSION += vec3(1.0, 0.3, 0.04) * hot * 3.5 * flick;
+	ALBEDO *= dim;
+	EMISSION *= dim;
 }

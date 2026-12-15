@@ -20,7 +20,7 @@ static func _color(juego, faccion: String, w: Dictionary) -> Color:
 
 
 static func _n(juego, w: Dictionary, base: int) -> int:
-	return maxi(1, int(round(float(w.get("n", base)) * float(juego.dens))))
+	return maxi(1, int(round(float(w.get("n", base)) * float(juego.dens) * float(juego.dens_extra))))
 
 
 ## Ejecuta un arma. `est` = estado propio del arma (ángulo de la espiral, etc.). Devuelve las

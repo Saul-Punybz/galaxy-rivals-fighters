@@ -148,12 +148,9 @@ func crear_nodo(padre: Node3D) -> void:
 	es.radial_segments = 16
 	es.rings = 8
 	_escudo_vis.mesh = es
-	var em := StandardMaterial3D.new()
-	em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	em.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	em.albedo_color = Color(0.5, 0.85, 1.0, 0.12) if raza == "imperio" else Color(1.0, 0.45, 0.6, 0.12)
-	em.cull_mode = BaseMaterial3D.CULL_FRONT
+	var em := ShaderMaterial.new()
+	em.shader = load("res://shaders/escudo.gdshader")
+	em.set_shader_parameter("color", Color(0.5, 0.85, 1.0) if raza == "imperio" else Color(1.0, 0.45, 0.6))
 	_escudo_vis.material_override = em
 	_escudo_vis.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	nodo.add_child(_escudo_vis)
@@ -459,7 +456,7 @@ func _disparar(dt: float) -> void:
 				var ab := deg_to_rad(64.0 if not foco else 7.0)
 				for k in n2:
 					var a2 := ARRIBA + (0.0 if n2 == 1 else lerpf(-ab * 0.5, ab * 0.5, float(k) / (n2 - 1)))
-					var c3 := Color(1.0, 0.25, 0.2, 0.7) if (k + _volea) % 3 != 0 else Color(1.0, 0.42, 0.65, 0.7)
+					var c3 := Color(1.0, 0.25, 0.2, 0.42) if (k + _volea) % 3 != 0 else Color(1.0, 0.42, 0.65, 0.42)
 					_bala(pos + Vector2(0, -12), a2 + randf_range(-0.02, 0.02), 980.0, Balas.ESPINA, c3, 3.2, 1.25)
 				Sfx.play("tiro_brotes")
 		"tronco":

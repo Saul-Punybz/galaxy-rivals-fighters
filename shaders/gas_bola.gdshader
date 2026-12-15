@@ -30,5 +30,5 @@ void fragment() {
 	vec3 c = mix(tinte.rgb, calor_color.rgb * 1.6, clamp(calor, 0.0, 1.0));
 	float a = cuerpo * (1.0 - smoothstep(0.35, 1.0, edad)) * estado.w;
 	ALBEDO = c;
-	ALPHA = clamp(a, 0.0, 1.0);
+	ALPHA = clamp(a, 0.0, 1.0) * smoothstep(1.0, 0.75, length(p));
 }
