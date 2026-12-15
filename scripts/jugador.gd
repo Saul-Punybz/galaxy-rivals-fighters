@@ -71,6 +71,11 @@ var _mv := Vector2.ZERO
 var _alabeo := 0.0
 var vivo := true                  # false = sin vidas (fuera de la partida)
 var mejoras := {"arma": 0, "apoyo": 0, "escudo": 0, "bomba": 0}
+## Las 4 figuras de colores: al juntar una de cada una sube el RANGO del arma (0..RANGO_MAX) y se
+## empieza otra vuelta. Cada rango cambia cómo se ve y pega el arma de la nave.
+const RANGO_MAX := 4
+var rango := 0
+var colores := {}                 # figuras de esta vuelta {tipo: true}
 ## nivel del arma principal 1..5 (= 1 + mejora ARMA)
 var potencia: int:
 	get:
@@ -952,6 +957,8 @@ func golpear(dano := 18.0) -> String:
 	if injerto != "":
 		perder_injerto()
 	perder_mejora()
+	rango = maxi(0, rango - 1)
+	colores.clear()
 	Sfx.play("boom_grande")
 	juego.efectos.explosion(pos, 70.0, raza, true)
 	juego.sacudir(10.0)
@@ -1080,6 +1087,10 @@ func subir_potencia() -> void:
 
 ## Recoge una ficha de mejora; en el máximo da puntos.
 func subir_mejora(tipo: String) -> void:
+	colores[tipo] = true
+	if colores.size() >= MEJORAS.size():
+		colores.clear()
+		rango = mini(RANGO_MAX, rango + 1)
 	if int(mejoras[tipo]) >= MEJORA_MAX:
 		sumar(2000)
 		return

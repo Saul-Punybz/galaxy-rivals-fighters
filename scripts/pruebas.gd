@@ -57,6 +57,10 @@ func correr(main: Node) -> int:
 	_prueba_corrida_corta()
 	_prueba_paso_libre()
 	_prueba_nivel_real()
+	PruebasMarchitos.correr(self)
+	PruebasBrotes.correr(self)
+	PruebasMejoras.correr(self)
+	PruebasReto.correr(self)
 	await _prueba_pantallas()
 	if FileAccess.file_exists(Datos.ruta_records):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Datos.ruta_records))
