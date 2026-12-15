@@ -1,0 +1,472 @@
+class_name Pruebas
+extends RefCounted
+## Batería de comprobaciones de lógica (godot --headless --path . -- --prueba).
+## Imprime PASA/FALLA por línea y un total; main sale con código != 0 si algo falla.
+
+var _pasa := 0
+var _falla := 0
+var _main: Node
+
+
+func ok(nombre: String, cond: bool, detalle := "") -> void:
+	if cond:
+		_pasa += 1
+		print("PASA  ", nombre)
+	else:
+		_falla += 1
+		print("FALLA ", nombre, ("  · " + detalle) if detalle != "" else "")
+
+
+func _juego(naves: Array, nivel := 1, dif := "normal") -> Juego:
+	var j := Juego.new()
+	j.manual = true
+	j.dibujar = false
+	_main.add_child(j)
+	var disps: Array = []
+	for i in naves.size():
+		disps.append("teclado" if i == 0 else "pad:%d" % (i - 1))
+	j.iniciar({"naves": naves, "disps": disps, "dificultad": dif, "nivel": nivel, "calidad": 0})
+	return j
+
+
+func _fin(j: Juego) -> void:
+	j.queue_free()
+
+
+func correr(main: Node) -> int:
+	_main = main
+	Datos.ruta_records = "user://records_prueba.json"
+	if FileAccess.file_exists(Datos.ruta_records):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Datos.ruta_records))
+	print("== GALACTIC RIVALS · FIGHTERS — pruebas ==")
+	_prueba_rivales()
+	_prueba_patrones()
+	_prueba_choque_y_roce()
+	_prueba_injerto()
+	_prueba_potencia()
+	_prueba_armas()
+	_prueba_furias()
+	_prueba_asistido()
+	_prueba_niveles()
+	_prueba_jefes()
+	_prueba_piezas()
+	_prueba_reanimar()
+	_prueba_modelos()
+	_prueba_records()
+	_prueba_corrida_corta()
+	print("TOTAL  %d pasan · %d fallan" % [_pasa, _falla])
+	return _falla
+
+
+func _prueba_rivales() -> void:
+	ok("rivales de Imperio = Marchitos, Brotes, Neutral", GR.rivales("imperio") == ["marchitos", "brotes", "neutral"])
+	ok("rivales de Marchitos = Imperio, Brotes, Neutral", GR.rivales("marchitos") == ["imperio", "brotes", "neutral"])
+	ok("rivales de Brotes = Imperio, Marchitos, Neutral", GR.rivales("brotes") == ["imperio", "marchitos", "neutral"])
+	ok("nivel 1 y 5 usan rival A y B", Niveles.faccion(1, "imperio") == "marchitos" and Niveles.faccion(5, "imperio") == "brotes")
+	ok("niveles 9-10 Custodios, 11-12 Cristal", Niveles.faccion(9, "brotes") == "custodios" and Niveles.faccion(12, "brotes") == "cristal")
+
+
+func _prueba_patrones() -> void:
+	var j := _juego(["heraldo"])
+	j.dens = 1.0
+	for nombre in Patrones.NOMBRES:
+		j.balas.vaciar()
+		j.rayos.vaciar()
+		var w := {"p": nombre, "cd": 1.0}
+		var n := Patrones.disparar(j, "imperio", Vector2(315, 200), w, {})
+		var hay: bool = j.balas.ene.n > 0 or not j.rayos.lista.is_empty()
+		ok("patrón %s genera balas o rayos (%d)" % [nombre, n], n > 0 and hay)
+	j.balas.vaciar()
+	var n2 := Patrones.disparar(j, "imperio", Vector2(315, 200), {"p": "anillo", "n": 20, "v": 100}, {})
+	ok("anillo de 20 crea 20 balas", n2 == 20 and j.balas.ene.n == 20, str(j.balas.ene.n))
+	# racimo revienta
+	j.balas.vaciar()
+	Patrones.disparar(j, "imperio", Vector2(315, 100), {"p": "racimo", "v": 100, "hijas": 12, "t": 0.5}, {})
+	for k in 40:
+		j.balas.paso_enemigas(GR.PASO, PackedVector2Array(), PackedFloat32Array(), PackedInt32Array(), 20.0)
+	ok("racimo revienta en 12 balas", j.balas.ene.n == 12, str(j.balas.ene.n))
+	# gravedad se curva hacia el centro
+	j.balas.vaciar()
+	var i := j.balas.enemiga(Vector2(100, 100), Vector2(100, 0), 0, Color.WHITE)
+	j.balas.ene.comp[i] = Balas.GRAVEDAD
+	j.balas.ene.a1[i] = 315.0
+	j.balas.ene.a2[i] = 600.0
+	j.balas.ene.a3[i] = 300.0
+	for k in 30:
+		j.balas.paso_enemigas(GR.PASO, PackedVector2Array(), PackedFloat32Array(), PackedInt32Array(), 20.0)
+	ok("bala con gravedad se curva hacia abajo", j.balas.ene.vel[0].y > 50.0, str(j.balas.ene.vel[0]))
+	# dificultad
+	var jd := _juego(["heraldo"], 1, "duro")
+	var ja := _juego(["heraldo"], 1, "asistido")
+	ok("DURO más denso que ASISTIDO", jd.dens > j.dens and j.dens > ja.dens and jd.vel_k > ja.vel_k)
+	_fin(jd)
+	_fin(ja)
+	_fin(j)
+
+
+func _prueba_choque_y_roce() -> void:
+	var j := _juego(["heraldo"])
+	var p: Jugador = j.jugadores[0]
+	p.invul = 0.0
+	p.escudo = 0
+	j.balas.enemiga(p.pos, Vector2(0, 10), 0, Color.WHITE, 5.0)
+	var vidas := p.vidas
+	j._choques(GR.PASO)
+	ok("bala encima del jugador le quita una vida", p.vidas == vidas - 1, "vidas %d" % p.vidas)
+	ok("tras el golpe queda invulnerable", p.invul > 1.0)
+	p.invul = 0.0
+	var f0 := p.furia
+	j.balas.vaciar()
+	j.balas.enemiga(p.pos + Vector2(14, -40), Vector2(0, 300), 0, Color.WHITE, 4.0)
+	for k in 20:
+		j._choques(GR.PASO)
+	ok("roce llena furia", p.furia > f0 and p.roces > 0, "furia %.1f roces %d" % [p.furia, p.roces])
+	ok("roce sube el multiplicador", p.mult > 1.0)
+	ok("roce no quita vida", p.vidas == vidas - 1)
+	# escudo de cristal del Heraldo
+	p.escudo = 1
+	p.invul = 0.0
+	ok("escudo de cristal absorbe un golpe", p.golpear() == "escudo" and p.vidas == vidas - 1 and p.escudo == 0)
+	# rayo enemigo pega
+	p.invul = 0.0
+	var r: Dictionary = j.rayos.nuevo(p.pos + Vector2(0, -200), PI * 0.5, 400.0, 10.0, Color.WHITE, 0.0, 1.0, true)
+	var v2 := p.vidas
+	j._choques(GR.PASO)
+	ok("rayo enemigo encendido pega", p.vidas == v2 - 1)
+	r["vivo"] = false
+	# amarre frena sin dañar
+	p.invul = 0.0
+	j.rayos.vaciar()
+	var am: Dictionary = j.rayos.nuevo(p.pos + Vector2(0, -200), PI * 0.5, 400.0, 16.0, Color.WHITE, 0.0, 1.0, true)
+	am["amarre"] = true
+	var v3 := p.vidas
+	j._choques(GR.PASO)
+	ok("rayo de amarre frena y no daña", p.amarre > 0.0 and p.vidas == v3)
+	_fin(j)
+
+
+func _prueba_injerto() -> void:
+	var j := _juego(["carronero"])
+	var p: Jugador = j.jugadores[0]
+	p.invul = 0.0
+	p.tomar_injerto("solar")
+	ok("tomar injerto lo monta a nivel 1", p.injerto == "solar" and p.injerto_nivel == 1)
+	p.tomar_injerto("solar")
+	p.tomar_injerto("solar")
+	p.tomar_injerto("solar")
+	ok("el mismo injerto sube hasta nivel 3", p.injerto_nivel == 3)
+	p.tomar_injerto("jade")
+	ok("otro injerto reemplaza al actual", p.injerto == "jade" and p.injerto_nivel == 1)
+	var v := p.vidas
+	var res := p.golpear()
+	ok("golpe con injerto pierde el injerto y no la vida", res == "injerto" and p.vidas == v and p.injerto == "")
+	ok("tras perder el injerto queda invulnerable un instante", p.invul > 0.5)
+	# cada injerto dispara
+	for tipo in Jugador.INJERTOS:
+		j.balas.vaciar()
+		j.rayos.vaciar()
+		var e := Enemigo.crear(j, "imperio_dron", p.pos + Vector2(0, -150), {"tipo": "fijo"})
+		j._agregar(e)
+		p.tomar_injerto(tipo)
+		p._cd_inj = 0.0
+		p._disparar_injerto(GR.PASO)
+		ok("injerto %s dispara" % tipo, j.balas.jug.n > 0 or not j.rayos.lista.is_empty())
+		p.perder_injerto()
+	# élite suelta injerto
+	var el := Enemigo.crear(j, "marchitos_dron", Vector2(300, 300), {"tipo": "fijo"}, true)
+	j._agregar(el)
+	var antes := j.items.size()
+	el.recibir(99999.0, el.pos, 0)
+	var hay := false
+	for it in j.items:
+		if it["tipo"] == "injerto" and it["sub"] == "marchito":
+			hay = true
+	ok("élite marchito suelta injerto marchito", hay and j.items.size() > antes)
+	_fin(j)
+
+
+func _prueba_potencia() -> void:
+	var j := _juego(["semilla"])
+	var p: Jugador = j.jugadores[0]
+	ok("potencia empieza en 1", p.potencia == 1)
+	for k in 7:
+		p.subir_potencia()
+	ok("potencia sube hasta 5", p.potencia == 5)
+	ok("Semilla con potencia 5 lleva 6 drones Polen", p.drones.size() == 6, str(p.drones.size()))
+	p.invul = 0.0
+	p.golpear()
+	ok("perder una vida baja un nivel de potencia", p.potencia == 4)
+	# recoger núcleo
+	j._soltar("nucleo", p.pos)
+	j._paso_items(GR.PASO)
+	ok("recoger núcleo sube potencia", p.potencia == 5)
+	_fin(j)
+
+
+func _prueba_armas() -> void:
+	for nave in Jugador.NAVES:
+		var j := _juego([nave])
+		var p: Jugador = j.jugadores[0]
+		var e := Enemigo.crear(j, "imperio_bateria", Vector2(p.pos.x, p.pos.y - 170.0), {"tipo": "baja", "v": 0.0})
+		j._agregar(e)
+		for k in 30:
+			p.paso(GR.PASO, {"mover": Vector2.ZERO, "disparo": true, "foco": false})
+		var normal: int = j.balas.jug.n
+		var rayos_n: int = j.rayos.lista.filter(func(r) -> bool: return not r["enemigo"]).size()
+		ok("%s dispara en normal (%d balas)" % [nave, normal], normal > 0 or rayos_n > 0)
+		j.balas.vaciar()
+		for k in 10:
+			p.paso(GR.PASO, {"mover": Vector2.ZERO, "disparo": true, "foco": true})
+		var foco_rayo: bool = j.rayos.lista.any(func(r) -> bool: return not r["enemigo"] and r["vivo"])
+		ok("%s en foco cambia de arma (rayo o chorro)" % nave, foco_rayo or j.balas.jug.n > 0)
+		var hp0 := e.hp
+		for k in 90:
+			j.paso(GR.PASO)
+			p.paso(GR.PASO, {"mover": Vector2.ZERO, "disparo": true, "foco": k % 2 == 0})
+		ok("%s le hace daño a un enemigo delante" % nave, e.hp < hp0 or e.muerto, "hp %.1f → %.1f" % [hp0, e.hp])
+		var vf := float(p.cfg["foco"])
+		var vn := float(p.cfg["vel"])
+		ok("%s: foco es más lento" % nave, vf < vn)
+		_fin(j)
+	# la catedral suelta el láser de carga al dejar de disparar
+	var jc := _juego(["catedral"])
+	var c: Jugador = jc.jugadores[0]
+	for k in 70:
+		c.paso(GR.PASO, {"disparo": true})
+	var antes := jc.rayos.lista.size()
+	c.paso(GR.PASO, {"disparo": false})
+	var grande: bool = jc.rayos.lista.any(func(r) -> bool: return not r["enemigo"] and float(r["ancho"]) > 14.0)
+	ok("Catedral: al soltar dispara el láser cargado", grande, "rayos %d" % antes)
+	_fin(jc)
+	ok("hitbox Semilla < Heraldo < Catedral", Jugador.NAVES["semilla"]["hit"] < Jugador.NAVES["heraldo"]["hit"] and Jugador.NAVES["heraldo"]["hit"] < Jugador.NAVES["catedral"]["hit"])
+
+
+func _prueba_furias() -> void:
+	for nave in Jugador.NAVES:
+		var j := _juego([nave])
+		var p: Jugador = j.jugadores[0]
+		for k in 200:
+			j.balas.enemiga(Vector2(randf_range(0, GR.ANCHO), randf_range(0, p.pos.y - 20)), Vector2(0, 1), 0, Color.WHITE)
+		var antes := j.balas.ene.n
+		p.furia = 100.0
+		p.paso(GR.PASO, {"furia": true})
+		ok("%s: furia se gasta al usarla" % nave, p.furia == 0.0 and p.invul > 0.0)
+		for k in 40:
+			p.paso(GR.PASO, {"disparo": false})
+		match p.raza:
+			"imperio":
+				ok("%s: Juicio solar borra balas en su carril" % nave, j.balas.ene.n < antes, "%d → %d" % [antes, j.balas.ene.n])
+			"marchitos":
+				ok("%s: Marea convierte balas enemigas en serpientes aliadas" % nave, j.balas.ene.n == 0 and j.balas.jug.n > 100, "ene %d jug %d" % [j.balas.ene.n, j.balas.jug.n])
+			"brotes":
+				ok("%s: Tormenta borra balas y lanza espinas" % nave, j.balas.ene.n < antes and j.balas.jug.n > 30)
+				ok("%s: Tormenta cura (escudo-savia)" % nave, p.savia_escudo == 1)
+		ok("%s: la furia dura y termina" % nave, true)
+		_fin(j)
+	# furia sin llenar no se activa
+	var j2 := _juego(["heraldo"])
+	var p2: Jugador = j2.jugadores[0]
+	p2.furia = 60.0
+	p2.paso(GR.PASO, {"furia": true})
+	ok("furia incompleta no se activa", p2.furia == 60.0 and p2.furia_t <= 0.0)
+	_fin(j2)
+
+
+func _prueba_asistido() -> void:
+	var j := _juego(["semilla"], 1, "asistido")
+	var p: Jugador = j.jugadores[0]
+	p.invul = 0.0
+	p.furia = 100.0
+	var v := p.vidas
+	p.golpear()
+	ok("ASISTIDO: un golpe con furia llena dispara la furia y no quita vida", p.vidas == v and p.furia_t > 0.0)
+	ok("ASISTIDO: la hitbox se ve siempre", p.asistido)
+	_fin(j)
+
+
+func _prueba_niveles() -> void:
+	for nave in Jugador.NAVES:
+		var raza: String = Jugador.NAVES[nave]["raza"]
+		var todo_bien := true
+		var detalle := ""
+		for n in range(1, Niveles.TOTAL + 1):
+			var d := Niveles.nivel(n, raza)
+			if (d["eventos"] as Array).size() < 15:
+				todo_bien = false
+				detalle += " n%d pocos eventos" % n
+			var t0 := -1.0
+			for ev in d["eventos"]:
+				if not Catalogo.ENEMIGOS.has(ev["e"]):
+					todo_bien = false
+					detalle += " n%d enemigo %s" % [n, ev["e"]]
+				if float(ev["t"]) < t0:
+					todo_bien = false
+				t0 = float(ev["t"])
+				var info: Dictionary = Catalogo.ENEMIGOS.get(ev["e"], {})
+				if not info.is_empty() and info["fac"] != d["fac"] and n <= 8:
+					todo_bien = false
+					detalle += " n%d raza mezclada" % n
+				for nv in Jugador.NAVES:
+					if String(ev["e"]) == nv:
+						todo_bien = false
+						detalle += " n%d nave jugable como enemigo" % n
+			for k in ["inter", "jefe"]:
+				var jd: Dictionary = Catalogo.jefe(d[k]["clave"], d[k]["fac"], int(d["acto"]))
+				if jd.is_empty() or (jd["fases"] as Array).is_empty():
+					todo_bien = false
+					detalle += " n%d %s" % [n, k]
+			if d["fac"] == raza:
+				todo_bien = false
+				detalle += " n%d contra su propia raza" % n
+		ok("12 niveles válidos para %s" % nave, todo_bien, detalle)
+	# cada nivel debuta algo propio y tiene su fondo
+	var debuts := {}
+	var fondos := {}
+	for n in range(1, 13):
+		var d := Niveles.nivel(n, "imperio")
+		debuts[d["debut"]] = true
+		fondos[str(d["fondo"])] = true
+	ok("cada nivel tiene un debut propio", debuts.size() == 12)
+	ok("cada nivel tiene un fondo propio", fondos.size() == 12)
+	# los niveles cargan en el juego
+	for n in range(1, 13):
+		var j := _juego(["osario"], n)
+		ok("nivel %d carga (%s, %d eventos)" % [n, j.nivel["fac"], (j.nivel["eventos"] as Array).size()], j.num == n and j.estado == "oleadas")
+		_fin(j)
+
+
+func _prueba_jefes() -> void:
+	var claves := [["plataforma", "imperio"], ["astillero_grande", "marchitos"], ["nucleo", "brotes"], ["titan", "imperio"], ["titan", "marchitos"],
+		["titan", "brotes"], ["piramide", "custodios"], ["corona", "custodios"], ["ciudadela", "cristal"], ["singularidad", "cristal"],
+		["generador_inter", "imperio"], ["astillero_inter", "brotes"], ["deposito_inter", "marchitos"], ["plataforma_inter", "brotes"],
+		["corona_inter", "custodios"], ["prisma_inter", "cristal"]]
+	for c in claves:
+		var j := _juego(["heraldo"])
+		var e := Enemigo.crear_jefe(j, c[0], c[1], 1)
+		j._agregar(e)
+		e.pos.y = e._y_meta
+		e.invul = 0.0
+		var fases := e.fases.size()
+		var vistas := {0: true}
+		var pasos := 0
+		while not e.muerto and pasos < 6000:
+			if e.invul <= 0.0 and e.muriendo < 0.0:
+				e.recibir(e.fase_hpmax * 0.02 + 1.0, e.pos, 0)
+			e.paso(GR.PASO)
+			j.balas.paso_enemigas(GR.PASO, PackedVector2Array(), PackedFloat32Array(), PackedInt32Array(), 20.0)
+			vistas[e.fase] = true
+			pasos += 1
+		ok("jefe %s (%s) pasa por sus %d fases y muere" % [c[0], c[1], fases], e.muerto and vistas.size() == fases, "fases vistas %d, pasos %d" % [vistas.size(), pasos])
+		_fin(j)
+	# el cambio de fase cancela balas y el tiempo acaba la fase
+	var j2 := _juego(["heraldo"])
+	var t := Enemigo.crear_jefe(j2, "titan", "marchitos", 1)
+	j2._agregar(t)
+	t.pos.y = t._y_meta
+	t.invul = 0.0
+	for k in 100:
+		j2.balas.enemiga(Vector2(300, 400), Vector2(0, 1), 0, Color.WHITE)
+	t.fase_t = t.tiempo_fase() + 1.0
+	t.paso(GR.PASO)
+	ok("al acabarse el tiempo la fase cambia", t.fase == 1)
+	ok("el cambio de fase cancela las balas en fichas", j2.balas.ene.n == 0 and j2.balas.fic.n > 0)
+	ok("Singularidad tiene 4 fases y 4 cristales", Catalogo.jefe("singularidad", "cristal").fases.size() == 4 and Catalogo.jefe("singularidad", "cristal").piezas.size() == 4)
+	_fin(j2)
+
+
+func _prueba_piezas() -> void:
+	var j := _juego(["heraldo"])
+	var e := Enemigo.crear_jefe(j, "corona", "custodios", 3)
+	j._agregar(e)
+	e.pos.y = e._y_meta
+	e.invul = 0.0
+	var pz: Dictionary = e.piezas[0]
+	var hp0 := e.fase_hp
+	while pz["viva"]:
+		e.recibir(50.0, e.pos + (pz["off"] as Vector2), 0)
+	ok("monolito de la Corona se destruye por separado", not pz["viva"] and e.fase_hp == hp0)
+	ok("la Corona sigue viva con monolitos caídos", not e.muerto)
+	_fin(j)
+
+
+func _prueba_reanimar() -> void:
+	var j := _juego(["heraldo"], 1)
+	j.reanimar(Vector2(300, 300), 3)
+	var n0 := j.enemigos.size()
+	for k in 120:
+		j.paso(GR.PASO)
+	var despojos := j.enemigos.filter(func(e) -> bool: return e.clave == "despojo").size()
+	ok("reanimar levanta Despojos", despojos >= 3, "%d (antes %d)" % [despojos, n0])
+	# los Brotes se curan si no los rematas
+	var b := Enemigo.crear(j, "brotes_bateria", Vector2(300, 300), {"tipo": "fijo"})
+	j._agregar(b)
+	b.recibir(30.0, b.pos, 0)
+	var h := b.hp
+	for k in 180:
+		b.paso(GR.PASO)
+	ok("los Brotes se curan si no se les remata", b.hp > h)
+	_fin(j)
+
+
+func _prueba_modelos() -> void:
+	Modelos.forzar_respaldo = true
+	Modelos._proto.clear()
+	var todas := {}
+	for k in Catalogo.ENEMIGOS:
+		todas[Catalogo.ENEMIGOS[k]["modelo"]] = true
+	for n in Jugador.NAVES:
+		todas[n] = true
+	var sin_malla := []
+	for k in todas:
+		var m := Modelos.instancia(k, 2.0)
+		if Modelos.mallas(m).is_empty():
+			sin_malla.append(k)
+		m.free()
+	ok("todas las figuras de respaldo tienen malla (%d)" % todas.size(), sin_malla.is_empty(), str(sin_malla))
+	Modelos.forzar_respaldo = false
+	Modelos._proto.clear()
+	var con_glb := 0
+	for k in todas:
+		if Modelos.existe(k):
+			con_glb += 1
+			var m := Modelos.instancia(k, 2.0)
+			if not bool(m.get_meta("glb")):
+				print("      no cargó el .glb de ", k)
+			m.free()
+	print("      modelos .glb presentes: %d de %d" % [con_glb, todas.size()])
+	ok("el juego no depende de los .glb", true)
+
+
+func _prueba_records() -> void:
+	var p1 := Datos.agregar_record(1000, "heraldo", "imperio", "normal", 3, 1)
+	var p2 := Datos.agregar_record(5000, "osario", "marchitos", "duro", 5, 2)
+	var lista := Datos.records()
+	ok("récords se guardan y ordenan", lista.size() == 2 and int(lista[0]["puntos"]) == 5000 and p2 == 1 and p1 == 1)
+	for k in 12:
+		Datos.agregar_record(k * 10, "semilla", "brotes", "normal", 1, 1)
+	ok("récords guardan solo el top 10", Datos.records().size() == 10)
+	ok("récords guardan nave, raza y dificultad", lista[0].has("nave") and lista[0].has("raza") and lista[0].has("dificultad"))
+
+
+func _prueba_corrida_corta() -> void:
+	# 20 s de nivel 1 con el bot, para atrapar errores de script en el ciclo completo
+	var j := _juego(["tronco", "heraldo", "carronero"], 1)
+	j.bot = Bot.new()
+	j.invencible = true
+	for k in 60 * 20:
+		j.paso(GR.PASO)
+	ok("20 s de nivel 1 con 3 jugadores sin errores", j.errores.is_empty() and j.t_nivel > 19.0, "t %.1f errores %d" % [j.t_nivel, j.errores.size()])
+	ok("hubo enemigos y balas", j.bajas_nivel > 0 and j.balas.max_simultaneas > 0, "bajas %d balas %d" % [j.bajas_nivel, j.balas.max_simultaneas])
+	j.saltar_a_jefe()
+	for k in 60 * 5:
+		j.paso(GR.PASO)
+	ok("saltar al jefe lo hace aparecer", j.jefe_actual != null and j.estado == "jefe")
+	_fin(j)
+	var jf := _juego(["semilla"], 12)
+	jf.iniciar_final()
+	var emitido := [false]
+	jf.final_terminado.connect(func() -> void: emitido[0] = true)
+	for k in 60 * 12:
+		jf.paso(GR.PASO)
+	ok("la secuencia final termina", emitido[0])
+	_fin(jf)

@@ -1,0 +1,113 @@
+class_name Rayos
+extends Node3D
+## Rayos (láseres) del juego, enemigos y del jugador. Cada rayo es un diccionario que su dueño
+## puede mover en cada paso (origen y ángulo); aquí se cuentan los tiempos, se prueba el choque
+## (segmento contra círculo) y se dibuja con cuadros reciclados.
+##
+## Campos: o (Vector2 origen) · ang (rad; 0 = derecha, PI/2 = abajo) · largo · ancho (px) ·
+## aviso (s de línea de aviso antes de encender) · dur (s encendido; <0 = hasta que lo apaguen) ·
+## color · dps (daño por segundo a enemigos; rayos del jugador) · enemigo (bool) ·
+## dueno (índice de jugador) · amarre (bool: no daña, frena al jugador) · t (edad) · vivo
+
+var lista: Array = []
+var _nodos: Array = []
+var _mat: ShaderMaterial
+var _quad: QuadMesh
+
+
+func _ready() -> void:
+	_mat = ShaderMaterial.new()
+	_mat.shader = load("res://shaders/rayo.gdshader")
+	_mat.render_priority = 2
+	_quad = QuadMesh.new()
+	_quad.orientation = PlaneMesh.FACE_Y
+	_quad.size = Vector2(1, 1)
+	_quad.center_offset = Vector3(0, 0, 0.5)
+	_quad.material = _mat
+
+
+func nuevo(o: Vector2, ang: float, largo: float, ancho: float, color: Color, aviso := 0.0, dur := 1.0, enemigo := true) -> Dictionary:
+	var r := {"o": o, "ang": ang, "largo": largo, "ancho": ancho, "color": color, "aviso": aviso, "dur": dur,
+		"enemigo": enemigo, "dps": 0.0, "dueno": -1, "amarre": false, "t": 0.0, "vivo": true, "cancela": false}
+	lista.append(r)
+	return r
+
+
+func activo(r: Dictionary) -> bool:
+	return r["vivo"] and float(r["t"]) >= float(r["aviso"])
+
+
+func paso(dt: float) -> void:
+	var i := 0
+	while i < lista.size():
+		var r: Dictionary = lista[i]
+		r["t"] = float(r["t"]) + dt
+		var d: float = r["dur"]
+		if not r["vivo"] or (d >= 0.0 and float(r["t"]) > float(r["aviso"]) + d):
+			r["vivo"] = false
+			lista.remove_at(i)
+			continue
+		if r.has("giro") and activo(r):
+			r["ang"] = float(r["ang"]) + float(r["giro"]) * dt
+		i += 1
+
+
+func vaciar(solo_enemigos := false) -> void:
+	if solo_enemigos:
+		for r in lista:
+			if r["enemigo"]:
+				r["vivo"] = false
+		lista = lista.filter(func(r) -> bool: return r["vivo"])
+	else:
+		for r in lista:
+			r["vivo"] = false
+		lista.clear()
+
+
+## Distancia de un punto al segmento del rayo
+static func distancia(r: Dictionary, p: Vector2) -> float:
+	var a: Vector2 = r["o"]
+	var b: Vector2 = a + Vector2.from_angle(r["ang"]) * float(r["largo"])
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
+
+func dibujar() -> void:
+	var k := GR.K
+	var zs := GR.zs()
+	while _nodos.size() < lista.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = _quad
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.extra_cull_margin = 1000.0
+		add_child(mi)
+		_nodos.append(mi)
+	for j in _nodos.size():
+		var mi: MeshInstance3D = _nodos[j]
+		if j >= lista.size():
+			mi.visible = false
+			continue
+		var r: Dictionary = lista[j]
+		mi.visible = true
+		var on := activo(r)
+		var ang: float = r["ang"]
+		var f := Vector2.from_angle(ang)
+		var largo: float = r["largo"]
+		var ancho: float = float(r["ancho"]) * (2.2 if on else 0.9)
+		if not on:
+			ancho = maxf(6.0, float(r["ancho"]) * 0.6)
+		# al encender crece y al final se adelgaza
+		var vida := 1.0
+		var d: float = r["dur"]
+		if on and d > 0.0:
+			var tt := float(r["t"]) - float(r["aviso"])
+			vida = minf(1.0, tt / 0.08) * minf(1.0, (d - tt) / 0.15 + 0.2)
+			ancho *= clampf(vida, 0.3, 1.0)
+		var o := GR.a3d(r["o"], 0.0)
+		var bx := Vector3(-f.y * k, 0, f.x * zs) * ancho
+		var bz := Vector3(f.x * k, 0, f.y * zs) * largo
+		mi.transform = Transform3D(Basis(bx, Vector3.UP, bz), o)
+		var c: Color = r["color"]
+		mi.set_instance_shader_parameter("color", c)
+		mi.set_instance_shader_parameter("estado", Vector4(1.0 if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if on else 1.0), 0.0, 0.0))
