@@ -51,6 +51,15 @@ func _decidir(juego, j: Jugador) -> Dictionary:
 	if obj.x != INF:
 		meta_x = obj.x
 	var meta_y := 720.0
+	# como un jugador: va por la ficha de mejora que ya bajó a su franja
+	var fd := INF
+	for it in juego.items:
+		if it["tipo"] == "mejora" and not it.get("flota", false):
+			var ip: Vector2 = it["pos"]
+			if ip.y > 400.0 and ip.distance_to(p) < fd:
+				fd = ip.distance_to(p)
+				meta_x = ip.x
+				meta_y = clampf(ip.y + 10.0, 500.0, 760.0)
 	var mejor := Vector2.ZERO
 	var mejor_v := INF
 	var foco := cerca.size() > 14

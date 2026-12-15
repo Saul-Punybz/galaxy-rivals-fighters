@@ -58,7 +58,8 @@ func maquetar() -> void:
 func actualizar() -> void:
 	var dt := get_process_delta_time()
 	while _vis.size() < juego.jugadores.size():
-		_vis.append({"puntos": 0.0, "pulso": {}, "mejoras": {}, "mult": 1.0, "mult_t": 0.0, "cadena": 0, "cadena_t": 0.0, "vidas": -1, "vidas_t": 0.0})
+		_vis.append({"puntos": 0.0, "pulso": {}, "mejoras": {}, "mult": 1.0, "mult_t": 0.0, "cadena": 0, "cadena_t": 0.0, "vidas": -1, "vidas_t": 0.0,
+			"figura": {}, "rango": 0, "rango_t": 0.0})
 	for i in juego.jugadores.size():
 		var p: Jugador = juego.jugadores[i]
 		var v: Dictionary = _vis[i]
@@ -79,6 +80,10 @@ func actualizar() -> void:
 			v["cadena"] = p.cadena
 			v["cadena_t"] = 1.2
 		v["cadena_t"] = maxf(0.0, float(v["cadena_t"]) - dt)
+		if int(v["rango"]) != p.rango:
+			v["rango_t"] = 0.8 if p.rango > int(v["rango"]) else 0.0
+			v["rango"] = p.rango
+		v["rango_t"] = maxf(0.0, float(v["rango_t"]) - dt)
 		if int(v["vidas"]) != p.vidas:
 			v["vidas"] = p.vidas
 			v["vidas_t"] = 0.6
@@ -190,7 +195,28 @@ func _jugador(p: Jugador, v: Dictionary, i: int, n: int, campo: Rect2) -> void:
 		_pildora(r, Color(1, 1, 1, 0.1))
 		if nv > 0:
 			_pildora(Rect2(r.position, Vector2(r.size.x * nv / 4.0, r.size.y)), Color(mc, 0.85))
-		_icono(tipo, Vector2(r.position.x + r.size.x * 0.5, r.position.y - 13.0 * k), 6.0 * k, Color(mc, 0.9))
+		# la figura de la vuelta: apagada (solo contorno) hasta recogerla en esta vuelta; encendida,
+		# más grande, llena y con un halo de su color
+		var fo := Vector2(r.position.x + r.size.x * 0.5, r.position.y - 15.0 * k)
+		var tomada := p.colores.has(tipo)
+		var vf := float(v["figura"].get(tipo, 0.0))
+		vf = move_toward(vf, 1.0 if tomada else 0.0, get_process_delta_time() * 5.0)
+		v["figura"][tipo] = vf
+		if vf > 0.01:
+			draw_circle(fo, 13.0 * k * (1.0 + 0.4 * pulso), _ca(Color(mc, 0.16 * vf)))
+		_figura(tipo, fo, (6.0 + 2.5 * vf) * k, Color(mc, lerpf(0.4, 1.0, vf)), vf > 0.5)
+	# RANGO: 4 barras que crecen (como la señal), a la derecha de las figuras, encendidas en el
+	# color de la raza; la que se acaba de ganar late un momento
+	var gx := anillo.x + rr + 18.0 * k + 4.0 * (pw + 10.0 * k) + 4.0 * k
+	if not izq:
+		gx = anillo.x - rr - 18.0 * k - 4.0 * (pw + 10.0 * k) - 4.0 * k - 4.0 * 7.0 * k
+	var rp := float(v.get("rango_t", 0.0))
+	for g in Jugador.RANGO_MAX:
+		var on := g < p.rango
+		var gc := Color(c.lerp(Color.WHITE, 0.2), 0.95) if on else Color(1, 1, 1, 0.13)
+		var gh := (7.0 + 4.0 * g) * k * (1.0 + (rp * 0.5 if on and g == p.rango - 1 else 0.0))
+		var gb := yb + ph * 0.5
+		draw_rect(Rect2(gx + g * 7.0 * k, gb - gh, 4.0 * k, gh), _ca(gc))
 	_barra_casco(p, v, izq, Vector2(cx, yb - rr - 26.0 * k), k)
 	# injerto
 	if p.injerto != "":
@@ -251,12 +277,24 @@ func _barra_casco(p: Jugador, _v: Dictionary, izq: bool, o: Vector2, k: float) -
 		draw_line(Vector2(mx, r.position.y + 2), Vector2(mx, r.end.y - 2), _ca(Color(0, 0, 0, 0.35)), 1.0)
 	# capa de ESCUDO (cada carga es un segmento encima de la barra)
 	var ec: Color = Jugador.ESCUDO_COLOR[p.raza]
-	var capas := p.escudo + p.savia_escudo
-	var maxe := maxi(1, p.escudo_max() + (1 if p.raza == "brotes" else 0))
+	# (los segmentos son las cargas reales: escudo + savia, tope 3; el siguiente se llena tenue
+	# mientras se recarga)
+	var capas := p.cargas()
+	var maxe := clampi(p.escudo_max() + (1 if p.raza == "brotes" else 0), 1, Jugador.ESCUDO_TOPE)
+	maxe = maxi(maxe, capas)
 	var sw := (w - 6.0 * k * (maxe - 1)) / maxe
-	for i in capas:
+	for i in maxe:
 		var sx := r.position.x + i * (sw + 6.0 * k) if izq else r.end.x - (i + 1) * sw - i * 6.0 * k
-		_pildora(Rect2(sx, r.position.y - 9.0 * k, sw, 5.0 * k), Color(ec, 0.95))
+		var seg := Rect2(sx, r.position.y - 9.0 * k, sw, 5.0 * k)
+		if i < capas:
+			_pildora(seg, Color(ec, 0.95))
+		elif i == capas:
+			_pildora(seg, Color(1, 1, 1, 0.07))
+			var rec := p.recarga_escudo()
+			if rec > 0.0 and p.escudo_t > 0.0:
+				_pildora(_tramo(seg, clampf(p.escudo_t / rec, 0.0, 1.0), izq), Color(ec, 0.35))
+		else:
+			_pildora(seg, Color(1, 1, 1, 0.07))
 	# cargas de ESQUIVA
 	for i in Jugador.ESQUIVA_CARGAS:
 		var q := Vector2(r.end.x + 16.0 * k + i * 16.0 * k, o.y) if izq else Vector2(r.position.x - 16.0 * k - i * 16.0 * k, o.y)
@@ -307,6 +345,26 @@ func _rombo(o: Vector2, s: float, c0: Color) -> void:
 	draw_colored_polygon(PackedVector2Array([o + Vector2(0, -s), o + Vector2(s * 0.75, 0), o + Vector2(0, s), o + Vector2(-s * 0.75, 0)]), c)
 
 
+## Figura de la vuelta: llena si se recogió, solo el contorno si falta
+func _figura(tipo: String, o: Vector2, s: float, c0: Color, lleno: bool) -> void:
+	if lleno:
+		_icono(tipo, o, s, c0)
+		return
+	var c := _ca(c0)
+	var w := maxf(1.2, s * 0.22)
+	match tipo:
+		"arma":
+			var pts := PackedVector2Array([o + Vector2(0, -s), o + Vector2(s * 0.8, s), o + Vector2(-s * 0.8, s), o + Vector2(0, -s)])
+			draw_polyline(pts, c, w, true)
+		"apoyo":
+			for k in 3:
+				draw_arc(o + Vector2.from_angle(-PI * 0.5 + TAU * k / 3.0) * s * 0.65, s * 0.36, 0, TAU, 12, c, w * 0.8, true)
+		"escudo":
+			draw_arc(o, s * 0.8, 0, TAU, 20, c, w * 0.7, true)
+		_:
+			draw_arc(o, s * 0.8, 0, TAU, 20, c, w, true)
+
+
 func _icono(tipo: String, o: Vector2, s: float, c0: Color) -> void:
 	var c := _ca(c0)
 	match tipo:
@@ -316,7 +374,7 @@ func _icono(tipo: String, o: Vector2, s: float, c0: Color) -> void:
 			for k in 3:
 				draw_circle(o + Vector2.from_angle(-PI * 0.5 + TAU * k / 3.0) * s * 0.65, s * 0.4, c)
 		"escudo":
-			draw_arc(o, s * 0.8, 0, TAU, 20, c, 2.0, true)
+			draw_arc(o, s * 0.75, 0, TAU, 20, c, maxf(2.0, s * 0.32), true)
 		_:
 			draw_circle(o, s * 0.85, c)
 

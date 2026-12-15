@@ -138,7 +138,12 @@ func _empezar_directo() -> void:
 	for i in range(1, naves.size()):
 		disps.append("pad:%d" % (i - 1))
 	cfg_partida = {"naves": naves, "disps": disps, "dificultad": String(args.get("dificultad", "normal")),
-		"nivel": int(args.get("nivel", 1)), "invencible": args.has("invencible"), "jefe": args.has("jefe")}
+		"nivel": int(args.get("nivel", 1)), "invencible": args.has("invencible"), "jefe": args.has("jefe"),
+		# para probar: rango inicial (--rango=N), mejora ESCUDO (--escudo=N), figuras ya tomadas
+		# (--figuras=arma,apoyo), juntar las que faltan en el segundo S (--completar=S) y golpes al
+		# jugador 1 en esos segundos (--golpes=S1,S2)
+		"rango": int(args.get("rango", 0)), "escudo_n": int(args.get("escudo", 0)), "figuras": String(args.get("figuras", "")),
+		"completar_t": float(args.get("completar", -1.0)), "golpes_t": String(args.get("golpes", ""))}
 	# vitrinas para revisar efectos de cerca (con --captura)
 	if args.has("vitrina-armas"):
 		cfg_partida["vitrina"] = "armas"

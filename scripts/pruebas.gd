@@ -187,7 +187,7 @@ func _prueba_choque_y_roce() -> void:
 	j._choques(GR.PASO)
 	ok("bala chica encima del jugador le quita 15-20 de casco y no una vida", p.vidas == vidas and c0 - p.casco >= 15.0 and c0 - p.casco <= 20.0,
 		"vidas %d casco %.0f" % [p.vidas, p.casco])
-	ok("tras el golpe queda invulnerable ~0.8 s", p.invul > 0.7 and p.invul <= 0.8)
+	ok("tras el golpe queda invulnerable ~0.5 s", absf(p.invul - Jugador.INVUL_GOLPE) < 0.01, "%.2f" % p.invul)
 	p.invul = 0.0
 	p.furia = 0.0
 	var f0 := p.furia
@@ -319,7 +319,7 @@ func _prueba_mejoras() -> void:
 	ok("cada mejora sube hasta 4 y no más", p.mejoras.values().min() == 4 and p.mejoras.values().max() == 4)
 	ok("ARMA 4 = arma principal en 5", p.potencia == 5)
 	ok("APOYO 4 = 4 Chispas", p.drones.size() == 4, str(p.drones.size()))
-	ok("ESCUDO 4 = capas máximas", p.escudo_max() == 1 + 4, str(p.escudo_max()))
+	ok("ESCUDO 4 = capas máximas (tope 3)", p.escudo_max() == Jugador.ESCUDO_TOPE, str(p.escudo_max()))
 	ok("BOMBA 4 acorta la recarga", p.recarga_bomba() < Jugador.BOMBA_BASE - 10.0, str(p.recarga_bomba()))
 	# golpe que cuesta vida: se cae un nivel de la mejora más alta y queda flotando
 	p.escudo = 0

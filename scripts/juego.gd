@@ -113,6 +113,14 @@ func iniciar(cfg: Dictionary) -> void:
 		j.pos = Vector2(GR.ANCHO * (i + 1) / (n + 1), 760)
 		jugadores.append(j)
 		j.crear_nodo(raiz_ent)
+		# para probar y capturar: rango, mejora ESCUDO y figuras ya tomadas de la vuelta
+		j.rango = clampi(int(cfg.get("rango", 0)), 0, Jugador.RANGO_MAX)
+		for k in int(cfg.get("escudo_n", 0)):
+			j.subir_mejora("escudo")
+		j.colores.clear()
+		for t in String(cfg.get("figuras", "")).split(",", false):
+			if t in Jugador.MEJORAS:
+				j.colores[t] = true
 	cargar_nivel(int(cfg.get("nivel", 1)))
 	if cfg.get("jefe", false):
 		saltar_a_jefe()
@@ -392,6 +400,7 @@ func paso(dt: float) -> void:
 		if viento != 0.0:
 			ent["delta"] = Vector2(viento * dt * 0.55, 0)
 		j.paso(dt, ent)
+	_guion(dt)
 	# enemigos
 	var i := 0
 	while i < enemigos.size():
@@ -448,6 +457,33 @@ func paso(dt: float) -> void:
 	if vivos == 0 and estado != "fin" and estado != "final":
 		estado = "perdida"
 		sin_vidas.emit()
+
+
+## Guion para capturas (--completar=S: junta la figura que falta en el segundo S; --golpes=S1,S2:
+## un golpe al jugador 1 en esos segundos, aunque sea --invencible)
+var _guion_hecho := {}
+
+
+func _guion(dt: float) -> void:
+	if jugadores.is_empty():
+		return
+	var j: Jugador = jugadores[0]
+	var tc := float(config.get("completar_t", -1.0))
+	if tc >= 0.0 and t_total >= tc and not _guion_hecho.has("completar"):
+		_guion_hecho["completar"] = true
+		var faltan := figuras_que_faltan(j)
+		for t in faltan:
+			j.subir_mejora(t)
+	var golpes := String(config.get("golpes_t", ""))
+	if golpes != "":
+		for s in golpes.split(",", false):
+			if t_total >= float(s) and t_total - dt < float(s):
+				var inv := invencible
+				invencible = false
+				j.invul = 0.0
+				j.esquiva_t = 0.0
+				_golpe(j, 18.0)
+				invencible = inv
 
 
 func _director(dt: float) -> void:
@@ -743,7 +779,7 @@ func enemigo_muerto(e: Enemigo, dueno: int) -> void:
 	if e.elite:
 		_soltar("injerto", e.pos, e.tipo_injerto())
 		_soltar("mejora", e.pos + Vector2(20, 0), _mejora_al_azar())
-	elif randf() < 0.11 or _desde_nucleo >= 14:
+	elif randf() < 0.01 or _desde_nucleo >= 80:
 		_soltar("mejora", e.pos, _mejora_al_azar())
 	# Marchitos: a veces se levantan
 	if e.fac == "marchitos" and e.reanimable and e.clave != "despojo" and randf() < 0.25:
@@ -1112,25 +1148,30 @@ func _paso_items(dt: float) -> void:
 				continue
 			if is_instance_valid(it["nodo"]) and float(it["t"]) > 3.0:
 				(it["nodo"] as Node3D).visible = fmod(float(it["t"]), 0.2) < 0.12
-		# la ficha de mejora rota ARMA → APOYO → ESCUDO → BOMBA cada ~1.5 s y baja despacio: el
-		# jugador elige cuál agarrar esperando el momento
+		# la ficha de mejora rota cada ~1.5 s y baja despacio: el jugador elige cuál agarrar
+		# esperando el momento. Solo ofrece las figuras que le faltan para esta vuelta al jugador más
+		# cercano (con una sola que falte, se queda en ella).
 		if it["tipo"] == "mejora" and not it.get("flota", false):
+			var orden := figuras_que_faltan(_jugador_cerca(it["pos"]))
+			var sub0 := String(it["sub"])
 			var paso_t := int(float(it["t"]) / 1.5)
-			if paso_t != int(it.get("paso", 0)):
-				it["paso"] = paso_t
-				var orden := Jugador.MEJORAS
-				it["sub"] = orden[(orden.find(it["sub"]) + 1) % orden.size()]
-				if is_instance_valid(it["nodo"]):
-					var pv: Vector3 = (it["nodo"] as Node3D).position
-					it["nodo"].queue_free()
-					var nn := _nodo_item("mejora", it["sub"])
-					nn.position = pv
-					raiz_ent.add_child(nn)
-					it["nodo"] = nn
+			if not (sub0 in orden):
+				it["sub"] = orden[0]
+			elif paso_t != int(it.get("paso", 0)):
+				it["sub"] = orden[(orden.find(sub0) + 1) % orden.size()]
+			it["paso"] = paso_t
+			if String(it["sub"]) != sub0 and is_instance_valid(it["nodo"]):
+				var pv: Vector3 = (it["nodo"] as Node3D).position
+				it["nodo"].queue_free()
+				var nn := _nodo_item("mejora", it["sub"])
+				nn.position = pv
+				raiz_ent.add_child(nn)
+				it["nodo"] = nn
 			if is_instance_valid(it["nodo"]):
 				# se ve venir el cambio: parpadea el último cuarto de segundo
 				var falta := 1.5 - fmod(float(it["t"]), 1.5)
-				(it["nodo"] as Node3D).scale = Vector3.ONE * (1.0 - 0.35 * clampf(1.0 - falta / 0.25, 0.0, 1.0))
+				var enc := 0.0 if orden.size() <= 1 else clampf(1.0 - falta / 0.25, 0.0, 1.0)
+				(it["nodo"] as Node3D).scale = Vector3.ONE * (1.0 - 0.35 * enc)
 		v.y = minf(v.y + 140.0 * dt, 42.0 if it["tipo"] == "mejora" else 70.0)
 		v.x *= 0.98
 		var p: Vector2 = it["pos"]
@@ -1224,15 +1265,31 @@ func dar_medallas() -> void:
 			j.puntos += 10000 * num
 
 
+## Primera figura de una ficha: una de las que le faltan a un jugador para su vuelta
 func _mejora_al_azar() -> String:
-	var x := randf()
-	if x < 0.34:
-		return "arma"
-	if x < 0.56:
-		return "apoyo"
-	if x < 0.78:
-		return "escudo"
-	return "bomba"
+	var vivos := jugadores.filter(func(x) -> bool: return x.vivo)
+	var orden := figuras_que_faltan(vivos[randi() % vivos.size()] if not vivos.is_empty() else null)
+	return orden[randi() % orden.size()]
+
+
+## Figuras que le faltan a `j` para completar la vuelta, en el orden ARMA, APOYO, ESCUDO, BOMBA
+## (todas si no hay jugador o si la vuelta está vacía)
+func figuras_que_faltan(j) -> Array:
+	var out: Array = []
+	for t in Jugador.MEJORAS:
+		if j == null or not (j as Jugador).colores.has(t):
+			out.append(t)
+	return out if not out.is_empty() else Jugador.MEJORAS.duplicate()
+
+
+func _jugador_cerca(p: Vector2):
+	var mejor = null
+	var bd := INF
+	for j in jugadores:
+		if j.vivo and j.pos.distance_squared_to(p) < bd:
+			bd = j.pos.distance_squared_to(p)
+			mejor = j
+	return mejor
 
 
 ## Mejora que se cae al perder una vida: flota quieta unos segundos para recuperarla.
