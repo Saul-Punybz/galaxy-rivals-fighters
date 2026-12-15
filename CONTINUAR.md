@@ -14,6 +14,18 @@ Bot medio, NORMAL, una corrida por caso (jefe nivel 1 / Titán nivel 4; 0 vidas 
 
 **Modelos:** `models/` no está en el repo (`.gitignore`). Se llena copiando los 62 `.glb` de `frontera/models/` (proyecto Frontera). Para teléfono hará falta una versión reducida de esos modelos (menos polígonos y texturas más chicas).
 
+### Patrones legibles (commit "Patrones legibles: ataques coordinados, rectos y con paso")
+
+- **Director de ataques** (`Juego.pedir_ataque`): los enemigos piden permiso; máximo 1 ataque vivo en niveles 1–2 y en ASISTIDO, 2 en NORMAL desde el nivel 3 y 3 en DURO. Uno nuevo espera a que el anterior baje el 35 % del alto, más un respiro de 1 s. Una formación ataca como una sola (`grupo`, 2,5 s entre ataques del mismo grupo).
+- **Tope de balas que no recorta:** se decide antes de empezar (`tope_balas()`: 20 / 30 / 40 / 50 por tramo de niveles, 45 con jefe).
+- **Formas** (`Patrones.forma_de` / `disparar_forma`): cada tipo común usa una sola (LINEA, PAR, ABANICO3/5, ANILLO, MURO con hueco de 2,5 naves, CRUZ, RAYO), balas rectas y rápidas (`v_forma`). En NORMAL y ASISTIDO todo va recto (`juego.curvas` solo en DURO).
+- **Aviso de 0,5 s** (jefes 0,6) con la dirección fijada al empezarlo: boca encendida y tres puntos hacia donde sale.
+- **Jefes:** un patrón a la vez (sesión de aviso, 1,2 s de ataque y respiro).
+- **Límites:** máximo 9 enemigos comunes y 2 fichas en pantalla.
+- **Bala marchita:** gota con punta y estela casi recta; explosiones marchitas más chicas y oscuras.
+- **Bot medio:** reacciona cada 0,25–0,35 s y toma como golpe la mitad del ancho visible de su nave.
+- **`--prueba` del nivel real** (`_prueba_nivel_real`): niveles 1–4 en NORMAL, 16:9, 45 s de oleadas y 30 s de jefe. Comprueba el tope, los ataques vivos, las balas rectas, una salida de 2 s para la Catedral (`_hay_salida`) y el máximo de 9 comunes.
+
 ### Qué hay en la versión de prueba 2
 
 - **Pantalla y estilo:** campo que llena la ventana (`GR.fijar_campo`, `GR.rect_plano`), cámara en perspectiva (pitch 68, FOV 17), HUD mínimo, glow con umbral 1.05, fondo por nivel (`fondo.gd`: ARTE, gas, planeta, atmósfera, estructuras lejanas, rocas procedurales).
