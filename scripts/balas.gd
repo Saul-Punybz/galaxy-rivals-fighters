@@ -308,7 +308,7 @@ func paso_enemigas(dt: float, jp: PackedVector2Array, jr: PackedFloat32Array, ja
 			var d2 := dx * dx + dy * dy
 			var rr := r * 0.8 + jr[j]          # la bala es un poco más chica de lo que se ve
 			if d2 < rr * rr:
-				golpes.append(j)
+				golpes.append([j, r])
 				p.quitar(i)
 				quitada = true
 				break

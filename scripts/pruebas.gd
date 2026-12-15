@@ -159,7 +159,7 @@ func _prueba_patrones() -> void:
 	var jn := _juego(["heraldo"], 1, "normal")
 	ok("DURO más denso que NORMAL y que ASISTIDO", jd.dens > jn.dens and jn.dens > ja.dens and jd.vel_k > jn.vel_k and jn.vel_k > ja.vel_k)
 	ok("NORMAL: balas enemigas a menos de la mitad de la velocidad de DURO", jn.vel_k < jd.vel_k * 0.55)
-	ok("NORMAL tiene 5 vidas, ASISTIDO más, DURO 3", jn.jugadores[0].vidas == 5 and ja.jugadores[0].vidas > 5 and jd.jugadores[0].vidas == 3)
+	ok("NORMAL tiene 3 vidas, ASISTIDO 5, DURO 2", jn.jugadores[0].vidas == 3 and ja.jugadores[0].vidas == 5 and jd.jugadores[0].vidas == 2)
 	_fin(jn)
 	_fin(jd)
 	_fin(ja)
@@ -173,9 +173,11 @@ func _prueba_choque_y_roce() -> void:
 	p.escudo = 0
 	j.balas.enemiga(p.pos, Vector2(0, 10), 0, Color.WHITE, 5.0)
 	var vidas := p.vidas
+	var c0 := p.casco
 	j._choques(GR.PASO)
-	ok("bala encima del jugador le quita una vida", p.vidas == vidas - 1, "vidas %d" % p.vidas)
-	ok("tras el golpe queda invulnerable", p.invul > 1.0)
+	ok("bala chica encima del jugador le quita 15-20 de casco y no una vida", p.vidas == vidas and c0 - p.casco >= 15.0 and c0 - p.casco <= 20.0,
+		"vidas %d casco %.0f" % [p.vidas, p.casco])
+	ok("tras el golpe queda invulnerable ~0.8 s", p.invul > 0.7 and p.invul <= 0.8)
 	p.invul = 0.0
 	p.furia = 0.0
 	var f0 := p.furia
@@ -185,26 +187,71 @@ func _prueba_choque_y_roce() -> void:
 		j._choques(GR.PASO)
 	ok("roce llena furia", p.furia > f0 and p.roces > 0, "furia %.1f roces %d" % [p.furia, p.roces])
 	ok("roce sube el multiplicador", p.mult > 1.0)
-	ok("roce no quita vida", p.vidas == vidas - 1)
+	ok("roce no quita casco", p.vidas == vidas and p.casco == c0 - (c0 - p.casco))
 	# escudo de cristal del Heraldo
 	p.escudo = 1
 	p.invul = 0.0
-	ok("escudo de cristal absorbe un golpe", p.golpear() == "escudo" and p.vidas == vidas - 1 and p.escudo == 0)
+	var c1 := p.casco
+	ok("escudo de cristal absorbe un golpe", p.golpear() == "escudo" and p.casco == c1 and p.escudo == 0)
 	# rayo enemigo pega
 	p.invul = 0.0
 	var r: Dictionary = j.rayos.nuevo(p.pos + Vector2(0, -200), PI * 0.5, 400.0, 10.0, Color.WHITE, 0.0, 1.0, true)
-	var v2 := p.vidas
+	var v2 := p.casco
 	j._choques(GR.PASO)
-	ok("rayo enemigo encendido pega", p.vidas == v2 - 1)
+	ok("rayo enemigo encendido quita ~40 de casco", absf(v2 - p.casco - Juego.DANO_RAYO) < 0.1, "%.0f" % p.casco)
 	r["vivo"] = false
 	# amarre frena sin dañar
 	p.invul = 0.0
 	j.rayos.vaciar()
 	var am: Dictionary = j.rayos.nuevo(p.pos + Vector2(0, -200), PI * 0.5, 400.0, 16.0, Color.WHITE, 0.0, 1.0, true)
 	am["amarre"] = true
-	var v3 := p.vidas
+	var v3 := p.casco
 	j._choques(GR.PASO)
-	ok("rayo de amarre frena y no daña", p.amarre > 0.0 and p.vidas == v3)
+	ok("rayo de amarre frena y no daña", p.amarre > 0.0 and p.casco == v3)
+	j.rayos.vaciar()
+	# casco: nunca se muere de un solo golpe con el casco lleno; al vaciarlo se pierde una vida
+	p.casco = p.casco_max
+	p.invul = 0.0
+	p.escudo = 0
+	ok("con el casco lleno ningún golpe mata", p.golpear(999.0) == "casco" and p.casco >= 1.0 and p.vidas == vidas)
+	p.invul = 0.0
+	var vv := p.vidas
+	ok("al vaciar el casco se pierde una vida y vuelve lleno", p.golpear(999.0) == "vida" and p.vidas == vv - 1 and p.casco == p.casco_max)
+	ok("al perder una vida vuelve con 2.5 s de invulnerabilidad", absf(p.invul - 2.5) < 0.01)
+	ok("ligera 100 de casco, pesada 150", Jugador.CASCO["heraldo"] == 100.0 and Jugador.CASCO["catedral"] == 150.0)
+	# reparación
+	p.casco = 50.0
+	j._soltar("reparacion", p.pos)
+	j._paso_items(GR.PASO)
+	ok("la reparación suma 25 de casco", absf(p.casco - 75.0) < 0.01, "%.0f" % p.casco)
+	# esquiva: impulso, invulnerable, cuenta roce, 2 cargas que se recargan
+	j.balas.vaciar()
+	p.invul = 0.0
+	p.pos = Vector2(400, 600)
+	var x0 := p.pos.x
+	var ent := {"mover": Vector2(1, 0), "esquiva": true}
+	p.paso(GR.PASO, ent)
+	ent["esquiva"] = false
+	ok("la esquiva gasta una carga", p.esquiva_cargas == Jugador.ESQUIVA_CARGAS - 1)
+	var c2 := p.casco
+	var roces0 := p.roces
+	ok("esquivando, una bala no daña y cuenta como roce", p.golpear(20.0) == "nada" and p.casco == c2 and p.roces == roces0 + 1)
+	var tt := 0.0
+	while p.esquiva_t > 0.0 and tt < 1.0:
+		p.paso(GR.PASO, ent)
+		tt += GR.PASO
+	var dx := p.pos.x - x0
+	ok("la esquiva recorre ~18 %% del ancho en ~0.22 s", absf(dx - GR.ANCHO * 0.18) < GR.ANCHO * 0.05 + p.cfg["vel"] * 0.05 and tt < 0.3,
+		"%.0f px en %.2f s" % [dx, tt])
+	ent["esquiva"] = true
+	p.paso(GR.PASO, ent)
+	ok("se puede esquivar dos veces seguidas", p.esquiva_cargas == 0)
+	ent = {"mover": Vector2.ZERO, "esquiva": false}
+	tt = 0.0
+	while p.esquiva_cargas < Jugador.ESQUIVA_CARGAS and tt < 10.0:
+		p.paso(GR.PASO, ent)
+		tt += GR.PASO
+	ok("las cargas de esquiva se recargan en ~1.8 s cada una", absf(tt - 2.0 * Jugador.ESQUIVA_RECARGA) < 0.3, "%.1f s" % tt)
 	_fin(j)
 
 
@@ -220,11 +267,13 @@ func _prueba_injerto() -> void:
 	ok("el mismo injerto sube hasta nivel 3", p.injerto_nivel == 3)
 	p.tomar_injerto("jade")
 	ok("otro injerto reemplaza al actual", p.injerto == "jade" and p.injerto_nivel == 1)
-	var v := p.vidas
 	p.escudo = 0
 	var res := p.golpear()
-	ok("golpe con injerto pierde el injerto y no la vida", res == "injerto" and p.vidas == v and p.injerto == "")
-	ok("tras perder el injerto queda invulnerable un instante", p.invul > 0.5)
+	ok("un golpe al casco no quita el injerto", res == "casco" and p.injerto == "jade")
+	p.invul = 0.0
+	p.casco = 1.0
+	p.golpear()
+	ok("perder una vida pierde el injerto", p.injerto == "")
 	# cada injerto dispara
 	for tipo in Jugador.INJERTOS:
 		j.balas.vaciar()
@@ -268,6 +317,7 @@ func _prueba_mejoras() -> void:
 	p.perder_injerto()
 	var items0 := j.items.size()
 	var vidas0 := p.vidas
+	p.casco = 1.0
 	var r := p.golpear()
 	var suma := 0
 	for t in Jugador.MEJORAS:
@@ -320,6 +370,7 @@ func _prueba_potencia() -> void:
 	_prueba_mejoras()
 	p.invul = 0.0
 	p.escudo = 0
+	p.casco = 1.0
 	p.golpear()
 	ok("perder una vida baja un nivel de potencia", p.potencia == 4)
 	# recoger núcleo

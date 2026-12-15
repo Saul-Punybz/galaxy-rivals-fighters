@@ -12,9 +12,9 @@ signal final_terminado
 const DIFICULTAD := {
 	# vel: velocidad de las balas enemigas · apuntadas: tope de balas apuntadas al jugador por segundo
 	# fuerza: multiplicador del daño del jugador · jefe: vida de los jefes
-	"asistido": {"dens": 0.55, "vel": 0.36, "cad": 0.6, "minimo": 4, "vidas": 7, "apuntadas": 4.0, "fuerza": 2.2, "jefe": 4.4},
-	"normal": {"dens": 0.85, "vel": 0.47, "cad": 0.85, "minimo": 7, "vidas": 5, "apuntadas": 9.0, "fuerza": 1.7, "jefe": 7.7},
-	"duro": {"dens": 1.1, "vel": 0.95, "cad": 1.2, "minimo": 9, "vidas": 3, "apuntadas": 40.0, "fuerza": 1.15, "jefe": 12.0},
+	"asistido": {"dens": 0.55, "vel": 0.36, "cad": 0.6, "minimo": 4, "vidas": 5, "apuntadas": 4.0, "fuerza": 2.2, "jefe": 4.4},
+	"normal": {"dens": 0.85, "vel": 0.47, "cad": 0.85, "minimo": 7, "vidas": 3, "apuntadas": 9.0, "fuerza": 1.7, "jefe": 7.7},
+	"duro": {"dens": 1.1, "vel": 0.95, "cad": 1.2, "minimo": 9, "vidas": 2, "apuntadas": 40.0, "fuerza": 1.15, "jefe": 12.0},
 }
 
 var config: Dictionary = {}          # {naves: [..], disps: [..], dificultad, nivel}
@@ -365,7 +365,11 @@ func paso(dt: float) -> void:
 		var ent: Dictionary
 		if vit != "":
 			var bt := float(config.get("bomba_t", -1.0))
-			ent = {"mover": Vector2(sin(t_total * 0.7) * 0.5, 0.0), "disparo": bool(config.get("fuego", true)),
+			var mvx := sin(t_total * 0.7) * 0.5
+			if config.get("esquivar", false):
+				mvx = 0.3 * (1.0 if int(t_total / 0.9) % 2 == 0 else -1.0)
+			ent = {"mover": Vector2(mvx, 0.0), "disparo": bool(config.get("fuego", true)),
+				"esquiva": bool(config.get("esquivar", false)) and fmod(t_total, 0.9) < 0.05,
 				"foco": bool(config.get("foco", false)), "furia": bt >= 0.0 and t_total >= bt and t_total < bt + 0.1}
 		elif bot != null:
 			ent = bot.decidir(self, j)
@@ -558,7 +562,7 @@ func _choques(dt: float) -> void:
 					if d < float(r["ancho"]) + 14.0:
 						j.amarre = 0.25
 				elif d < float(r["ancho"]) * 0.9 + j.hitbox():
-					_golpe(j)
+					_golpe(j, DANO_RAYO)
 		elif float(r["dps"]) > 0.0:
 			for e in enemigos:
 				_rayo_contra(r, e, dt)
@@ -571,8 +575,9 @@ func _choques(dt: float) -> void:
 		jr.append(j.hitbox())
 		ja.append(1 if j.vivo else 0)
 	var res := balas.paso_enemigas(dt, jp, jr, ja, Jugador.ROCE_R)
-	for gi in res[0]:
-		_golpe(jugadores[gi])
+	for g in res[0]:
+		# bala chica ~15-20, grande o espina ~25-30
+		_golpe(jugadores[int(g[0])], lerpf(16.0, 28.0, clampf((float(g[1]) - 5.0) / 8.0, 0.0, 1.0)))
 	for ri in res[1]:
 		jugadores[ri].rozar()
 		roces_nivel += 1
@@ -586,7 +591,7 @@ func _choques(dt: float) -> void:
 			continue
 		for e in enemigos:
 			if not e.jefe and e.clase() in ["nave", "roca"] and e.toca(j.pos, j.hitbox()):
-				_golpe(j)
+				_golpe(j, DANO_RAYO)
 				break
 
 
@@ -634,12 +639,15 @@ func _k_jefe(dueno: int) -> float:
 	return float(Jugador.NAVES[(jugadores[dueno] as Jugador).nave].get("k_jefe", 1.0))
 
 
-func _golpe(j: Jugador) -> void:
-	var res := j.golpear()
+const DANO_RAYO := 40.0          # rayo o choque de cuerpo
+
+
+func _golpe(j: Jugador, dano := 18.0) -> void:
+	var res := j.golpear(dano)
 	if res == "nada":
 		return
 	vibrar(j, 0.8 if res in ["vida", "fuera"] else 0.4, 0.3)
-	if res in ["vida", "fuera", "injerto"]:
+	if res in ["vida", "fuera"]:
 		balas.cancelar(j.pos, 140.0, false)
 
 
@@ -670,6 +678,9 @@ func enemigo_muerto(e: Enemigo, dueno: int) -> void:
 		for k in 10:
 			balas.ficha(e.pos + Vector2(randf_range(-20, 20), randf_range(-20, 20)))
 		return
+	# los grandes sueltan reparación (+25 de casco)
+	if grande and not e.jefe and randf() < 0.6:
+		_soltar("reparacion", e.pos + Vector2(-20, 0))
 	if e.elite:
 		_soltar("injerto", e.pos, e.tipo_injerto())
 		_soltar("mejora", e.pos + Vector2(20, 0), _mejora_al_azar())
@@ -850,6 +861,18 @@ func _soltar(tipo: String, p: Vector2, sub := "") -> void:
 			c = Jugador.INJERTO_COLOR.get(sub, Color.WHITE)
 		elif tipo == "chispa":
 			c = Color(0.7, 0.95, 1.0)
+		elif tipo == "reparacion":
+			# cruz verde clara
+			c = Color(0.45, 1.0, 0.6)
+			var bx := BoxMesh.new()
+			bx.size = Vector3(0.9, 0.3, 0.3)
+			mi.mesh = bx
+			var m3 := MeshInstance3D.new()
+			var bx2 := BoxMesh.new()
+			bx2.size = Vector3(0.3, 0.3, 0.9)
+			m3.mesh = bx2
+			m3.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
+			mi.add_child(m3)
 		elif tipo == "mejora":
 			# forma y color por tipo: ARMA punta, APOYO trío, ESCUDO aro, BOMBA esfera
 			c = Jugador.MEJORA_COLOR.get(sub, Color.WHITE)
@@ -961,6 +984,8 @@ func _recoger(j: Jugador, it: Dictionary) -> void:
 			j.subir_mejora(String(it["sub"]))
 		"injerto":
 			j.tomar_injerto(it["sub"])
+		"reparacion":
+			j.reparar(25.0)
 		"chispa":
 			for o in jugadores:
 				if not o.vivo:
@@ -1068,6 +1093,8 @@ func _armar_vitrina() -> void:
 			j.subir_mejora("apoyo")
 		j.pos = Vector2(GR.ANCHO * 0.5, 700)
 		j.invul = 0.0
+		j.casco = j.casco_max * float(config.get("casco", 100.0)) / 100.0
+		j.casco_vis = minf(j.casco_max, j.casco + j.casco_max * 0.2)
 	if String(config["vitrina"]) == "armas":
 		# blancos que no mueren, para ver disparos, impactos y armas enemigas de cerca
 		var fac: String = nivel["fac"]

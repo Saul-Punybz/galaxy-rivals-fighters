@@ -34,6 +34,15 @@ const ESC := 2.8                  # escala de las bocas (naves grandes: ~10 % de
 const ESC_BALA := 2.0             # escala del radio de los disparos
 const ROCE_R := 22.0
 const VIDAS := 3
+## CASCO: puntos de vida de la nave (ligera 100, pesada 150). Una vida se pierde al vaciarlo.
+const CASCO := {"heraldo": 100.0, "catedral": 150.0, "carronero": 100.0, "osario": 150.0, "semilla": 100.0, "tronco": 150.0}
+const PELIGRO := 0.3
+## ESQUIVA: impulso rápido en la dirección que llevas, girando sobre el eje, invulnerable mientras
+## dura. Atravesar balas así cuenta como roce. 2 cargas que se recargan solas.
+const ESQUIVA_CARGAS := 2
+const ESQUIVA_RECARGA := 1.8
+const ESQUIVA_T := 0.22
+const ESQUIVA_LARGO := 0.18       # fracción del ancho del campo              # por debajo: barra roja que late, borde rojo, humo y chispas
 
 var juego
 var idx := 0
@@ -42,6 +51,20 @@ var raza := "imperio"
 var cfg: Dictionary
 var pos := Vector2(315, 760)
 var vidas := VIDAS
+var casco := 100.0
+var casco_max := 100.0
+var casco_vis := 100.0            # tramo que se vacía con retardo en la barra
+var golpe_t := 99.0               # segundos desde el último golpe
+var _alarma_t := 0.0
+var _humo_t := 0.0
+var _flash := 0.0
+var esquiva_cargas := ESQUIVA_CARGAS
+var esquiva_recarga := 0.0        # 0..1 de la próxima carga
+var esquiva_t := 0.0              # > 0 mientras dura la maniobra
+var esquivas := 0
+var _esq_dir := Vector2.RIGHT
+var _esq_antes := false
+var _ultima_dir := Vector2.RIGHT
 var vidas_max := VIDAS
 var _extra_sig := 250000          # puntos para la próxima vida extra
 var _mv := Vector2.ZERO
@@ -113,6 +136,9 @@ func _init(j, i: int, nave_: String) -> void:
 	cfg = NAVES[nave]
 	raza = cfg["raza"]
 	escudo = escudo_max()
+	casco_max = float(CASCO.get(nave, 100.0))
+	casco = casco_max
+	casco_vis = casco_max
 
 
 func hitbox() -> float:
@@ -242,6 +268,13 @@ func actualizar_nodo(t: float) -> void:
 	_alabeo = lerpf(_alabeo, -_mv.x * 0.5, 0.18)
 	if modelo != null:
 		modelo.rotation.z = _alabeo
+		if esquiva_t > 0.0:
+			# gira sobre su eje durante la maniobra
+			var kq := 1.0 - esquiva_t / ESQUIVA_T
+			modelo.rotation.z = _alabeo - signf(_esq_dir.x if absf(_esq_dir.x) > 0.1 else 1.0) * TAU * kq
+			if raza == "marchitos":
+				# se deshace en sombra violeta y reaparece
+				nodo.visible = vivo and (kq < 0.2 or kq > 0.8)
 	_hitbox.visible = vivo and (foco or asistido)
 	_escudo_vis.visible = _escudo_pulso > 0.0
 	if _escudo_vis.visible:
@@ -256,6 +289,9 @@ func actualizar_nodo(t: float) -> void:
 		_capa.set_shader_parameter("barrido", _barrido)
 		_capa.set_shader_parameter("energia", 0.25 if int(mejoras["arma"]) >= 4 else 0.0)
 		_capa.set_shader_parameter("centro", nodo.global_position if nodo.is_inside_tree() else nodo.position)
+		# daño por etapas en el casco: grietas con energía que se abren al bajar el casco
+		_capa.set_shader_parameter("grietas", clampf((1.0 - casco / casco_max) * 1.3 - 0.15, 0.0, 1.0))
+		_capa.set_shader_parameter("flash", _flash * 0.35)
 	# bocas encendidas: se nota de qué cañón sale cada disparo (más grandes con el nivel de ARMA)
 	var part: Particulas = juego.particulas if juego != null else null
 	if part != null and vivo:
@@ -301,6 +337,7 @@ func paso(dt: float, ent: Dictionary) -> void:
 		return
 	invul = maxf(0.0, invul - dt)
 	amarre = maxf(0.0, amarre - dt)
+	_paso_casco(dt)
 	_escudo_pulso = maxf(0.0, _escudo_pulso - dt * 1.8)
 	if _barrido >= 0.0:
 		_barrido += dt * 1.6
@@ -322,10 +359,16 @@ func paso(dt: float, ent: Dictionary) -> void:
 	if mv.length() > 1.0:
 		mv = mv.normalized()
 	_mv = mv
+	if mv.length() > 0.2:
+		_ultima_dir = mv.normalized()
 	var v := float(cfg["foco"] if foco else cfg["vel"])
 	if amarre > 0.0:
 		v *= 0.42
-	pos += mv * v * dt
+	_paso_esquiva(dt, bool(ent.get("esquiva", false)), mv)
+	if esquiva_t > 0.0:
+		pos += _esq_dir * (GR.ANCHO * ESQUIVA_LARGO / ESQUIVA_T) * dt
+	else:
+		pos += mv * v * dt
 	if ent.has("delta"):
 		pos += ent["delta"]
 	pos.x = clampf(pos.x, 30.0, GR.ANCHO - 30.0)
@@ -804,8 +847,13 @@ func _paso_furia(dt: float) -> void:
 
 # ================================================================ golpes y roce
 
-## Golpe de una bala o rayo. Devuelve lo que pasó: "nada", "escudo", "injerto", "vida", "fuera".
-func golpear() -> String:
+## Golpe de una bala, rayo o choque con `dano` puntos de casco. Devuelve lo que pasó: "nada",
+## "escudo", "casco" (bajó el casco), "vida" (se vació: pierde una vida y vuelve) o "fuera".
+## Con el casco lleno nunca se muere de un solo golpe.
+func golpear(dano := 18.0) -> String:
+	if vivo and esquiva_t > 0.0:
+		rozar()                     # atravesar una bala esquivando cuenta como roce
+		return "nada"
 	if not vivo or invul > 0.0 or juego.invencible:
 		return "nada"
 	if asistido and furia >= 100.0:
@@ -815,46 +863,139 @@ func golpear() -> String:
 		escudo -= 1
 		escudo_t = 0.0
 		_escudo_pulso = 1.0
-		invul = 1.0
+		invul = 0.8
 		Sfx.play("escudo")
 		juego.efectos.luz(pos, 60.0, Color(0.6, 0.9, 1.0), 0.3, 0.8)
 		return "escudo"
 	if savia_escudo > 0:
 		savia_escudo = 0
 		_escudo_pulso = 1.0
-		invul = 1.0
+		invul = 0.8
 		Sfx.play("escudo")
 		juego.efectos.luz(pos, 60.0, Color(1.0, 0.5, 0.65), 0.3, 0.8)
 		return "escudo"
-	if injerto != "":
-		golpes_nivel += 1
-		perder_injerto()
-		invul = 1.2
+	var d := dano
+	if casco >= casco_max - 0.01:
+		d = minf(d, casco_max - 1.0)
+	golpes_nivel += 1
+	golpe_t = 0.0
+	_flash = 1.0
+	casco -= d
+	mult = maxf(1.0, mult * 0.7)
+	if casco > 0.0:
+		invul = 0.8
 		Sfx.play("golpe")
-		juego.efectos.explosion(pos, 30.0, raza)
-		return "injerto"
+		juego.sacudir(3.0)
+		if juego.particulas != null:
+			juego.particulas.impacto(pos, GR.COLOR[raza][0], 1.2, Vector2(0, 1))
+		return "casco"
+	# se vació el casco: pierde una vida, el injerto y un nivel de mejora; vuelve con el casco lleno
 	vidas -= 1
 	muertes += 1
-	golpes_nivel += 1
 	mult = 1.0
 	cadena = 0
+	if injerto != "":
+		perder_injerto()
 	perder_mejora()
-	Sfx.play("golpe")
+	Sfx.play("boom_grande")
 	juego.efectos.explosion(pos, 70.0, raza, true)
 	juego.sacudir(10.0)
 	_apagar_rayos()
 	furia_t = 0.0
 	if vidas <= 0:
 		vivo = false
+		casco = 0.0
 		for a in aliados:
 			if is_instance_valid(a["nodo"]):
 				a["nodo"].queue_free()
 		aliados.clear()
 		return "fuera"
 	pos = Vector2(clampf(pos.x, 80, GR.ANCHO - 80), 760)
-	invul = 2.6
+	invul = 2.5
+	casco = casco_max
+	casco_vis = casco_max
+	esquiva_cargas = ESQUIVA_CARGAS
 	escudo = mini(1, escudo_max())
 	return "vida"
+
+
+## Reparación que sueltan los enemigos grandes
+func reparar(n: float) -> void:
+	casco = minf(casco_max, casco + n)
+	casco_vis = maxf(casco_vis, casco)
+
+
+func casco_frac() -> float:
+	return clampf(casco / casco_max, 0.0, 1.0)
+
+
+func _paso_esquiva(dt: float, pide: bool, mv: Vector2) -> void:
+	if esquiva_cargas < ESQUIVA_CARGAS:
+		esquiva_recarga += dt / ESQUIVA_RECARGA
+		if esquiva_recarga >= 1.0:
+			esquiva_recarga = 0.0
+			esquiva_cargas += 1
+	if esquiva_t > 0.0:
+		esquiva_t = maxf(0.0, esquiva_t - dt)
+		_rastro_esquiva(false)
+		if esquiva_t <= 0.0:
+			_rastro_esquiva(true)
+	if pide and not _esq_antes and esquiva_cargas > 0 and esquiva_t <= 0.0:
+		esquiva_cargas -= 1
+		esquivas += 1
+		esquiva_t = ESQUIVA_T
+		_esq_dir = mv.normalized() if mv.length() > 0.2 else Vector2(signf(_ultima_dir.x) if absf(_ultima_dir.x) > 0.1 else 1.0, 0.0)
+		Sfx.play("roce")
+		_rastro_esquiva(true)
+	_esq_antes = pide
+
+
+## Dibujo propio por raza: Imperio ráfaga dorada limpia · Marchitos sombra violeta que se deshace
+## y reaparece · Brotes giro con esporas rojas
+func _rastro_esquiva(estallido: bool) -> void:
+	var part: Particulas = juego.particulas if juego != null else null
+	if part == null:
+		return
+	var c: Color = GR.COLOR[raza][0]
+	match raza:
+		"imperio":
+			# ráfaga dorada limpia: estela recta de gas dorado y chispas que quedan atrás
+			for i in (4 if estallido else 2):
+				part.gas(pos - _esq_dir * randf_range(0, 30), randf_range(36, 48), Color(1.0, 0.75, 0.25, 0.8), 0.3, -_esq_dir * 40.0, 0.5, 1.0)
+				part.chispa(pos, -_esq_dir * randf_range(350, 550) + Vector2(randf_range(-50, 50), randf_range(-50, 50)), 26.0, Color(1.0, 0.88, 0.45), 0.22)
+		"marchitos":
+			var n := 6 if estallido else 1
+			for i in n:
+				part.gas(pos + Vector2(randf_range(-18, 18), randf_range(-18, 18)), randf_range(30, 46), Color(0.35, 0.08, 0.55, 0.7),
+					randf_range(0.35, 0.55), Vector2.from_angle(randf() * TAU) * 40.0, 0.5, 1.4)
+		_:
+			for i in (5 if estallido else 2):
+				var a := randf() * TAU
+				part.espora(pos + Vector2.from_angle(a) * 20.0, randf_range(10, 16), Color(1.0, 0.25, 0.35), 0.5, Vector2.from_angle(a) * randf_range(80, 160))
+	c = c
+
+
+func _paso_casco(dt: float) -> void:
+	golpe_t += dt
+	_flash = maxf(0.0, _flash - dt * 5.0)
+	# el trozo perdido se vacía con retardo
+	if golpe_t > 0.45:
+		casco_vis = move_toward(casco_vis, casco, casco_max * dt * 0.9)
+	casco_vis = maxf(casco_vis, casco)
+	if casco_frac() < PELIGRO:
+		_alarma_t -= dt
+		if _alarma_t <= 0.0:
+			_alarma_t = 1.3
+			Sfx.play("alarma")
+		# humo y chispas que salen del casco
+		var part: Particulas = juego.particulas if juego != null else null
+		_humo_t -= dt
+		if part != null and _humo_t <= 0.0:
+			_humo_t = 0.07
+			var o := pos + Vector2(randf_range(-14, 14), randf_range(-6, 16)) * ESC * 0.5
+			part.gas(o, randf_range(16, 26), Color(0.16, 0.14, 0.14, 0.7), randf_range(0.6, 0.9), Vector2(randf_range(-20, 20), 90), 0.5, 1.6)
+			if randf() < 0.35:
+				part.chispa(o, Vector2.from_angle(randf() * TAU) * randf_range(150, 320), 10.0, GR.COLOR[raza][0], 0.25)
 
 
 func rozar() -> void:
@@ -921,5 +1062,7 @@ func perder_mejora() -> String:
 func revivir() -> void:
 	vivo = true
 	vidas = maxi(2, vidas_max / 2)
+	casco = casco_max
+	casco_vis = casco_max
 	invul = 3.0
 	pos = Vector2(GR.ANCHO * 0.5, 760)

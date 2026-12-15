@@ -9,10 +9,10 @@ const RATE := 22050
 const MAX_VOCES := 16
 const MIN_GAP := {"tiro_imperio": 0.07, "tiro_marchitos": 0.09, "tiro_brotes": 0.06, "tiro_enemigo": 0.09,
 	"impacto": 0.045, "boom": 0.06, "boom_grande": 0.2, "recoger": 0.05, "roce": 0.05, "furia": 0.5, "aviso": 0.8,
-	"golpe": 0.3, "injerto": 0.2, "ui_mover": 0.04, "ui_ok": 0.06, "rayo": 0.2, "fase": 0.5, "escudo": 0.3}
+	"golpe": 0.3, "injerto": 0.2, "ui_mover": 0.04, "ui_ok": 0.06, "rayo": 0.2, "fase": 0.5, "escudo": 0.3, "alarma": 1.0}
 const VOL := {"tiro_imperio": -22.0, "tiro_marchitos": -22.0, "tiro_brotes": -24.0, "tiro_enemigo": -25.0,
 	"impacto": -24.0, "boom": -13.0, "boom_grande": -6.0, "recoger": -16.0, "roce": -22.0, "furia": -6.0, "aviso": -9.0,
-	"golpe": -6.0, "injerto": -10.0, "ui_mover": -22.0, "ui_ok": -14.0, "rayo": -18.0, "fase": -8.0, "escudo": -10.0}
+	"golpe": -6.0, "injerto": -10.0, "ui_mover": -22.0, "ui_ok": -14.0, "rayo": -18.0, "fase": -8.0, "escudo": -10.0, "alarma": -14.0}
 
 static var _cache := {}
 static var _ultimo := {}
@@ -47,6 +47,7 @@ static func _stream(nombre: String) -> AudioStreamWAV:
 		"rayo": s = _barrido(0.35, 300.0, 120.0, "cuadrada", 40.0)
 		"fase": s = _barrido(0.7, 1400.0, 200.0, "seno", 8.0)
 		"escudo": s = _pitidos([1200.0, 800.0], 0.06)
+		"alarma": s = _barrido(0.28, 150.0, 105.0, "cuadrada", 10.0)
 	var w := _wav(s, RATE)
 	_cache[nombre] = w
 	return w

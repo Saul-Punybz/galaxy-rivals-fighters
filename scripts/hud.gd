@@ -11,6 +11,7 @@ var juego
 var _vis: Array = []              # por jugador: puntos que ruedan, pulsos, multiplicador, cadena
 var _vineta: GradientTexture2D
 var _franja: GradientTexture2D
+var _borde_rojo: GradientTexture2D
 
 
 func _ready() -> void:
@@ -36,6 +37,17 @@ func _ready() -> void:
 	_franja.fill_to = Vector2(0.5, 1.0)
 	_franja.width = 8
 	_franja.height = 64
+	var g3 := Gradient.new()
+	g3.set_color(0, Color(1, 1, 1, 0))
+	g3.set_color(1, Color(1, 1, 1, 1))
+	g3.add_point(0.7, Color(1, 1, 1, 0))
+	_borde_rojo = GradientTexture2D.new()
+	_borde_rojo.gradient = g3
+	_borde_rojo.fill = GradientTexture2D.FILL_RADIAL
+	_borde_rojo.fill_from = Vector2(0.5, 0.5)
+	_borde_rojo.fill_to = Vector2(1.1, 1.1)
+	_borde_rojo.width = 256
+	_borde_rojo.height = 256
 
 
 func maquetar() -> void:
@@ -78,6 +90,14 @@ func _draw() -> void:
 		return
 	var campo: Rect2 = juego.rect_campo()
 	draw_texture_rect(_vineta, campo, false)
+	# peligro: borde de pantalla rojo suave que late si alguien tiene el casco bajo
+	var peligro := false
+	for p in juego.jugadores:
+		if p.vivo and p.casco_frac() < Jugador.PELIGRO:
+			peligro = true
+	if peligro:
+		var lat := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+		draw_texture_rect(_borde_rojo, campo, false, Color(0.9, 0.08, 0.04, 0.22 + 0.16 * lat))
 	var n: int = juego.jugadores.size()
 	for i in n:
 		if i < _vis.size():
@@ -131,12 +151,6 @@ func _jugador(p: Jugador, v: Dictionary, i: int, n: int, campo: Rect2) -> void:
 	for l in p.vidas:
 		var o := Vector2(cx + (l * paso if izq else -l * paso), y + 8.0 * k)
 		_rombo(o, 7.0 * k * (pul if l == p.vidas - 1 else 1.0), Color(c, alfa))
-	var ec: Color = Jugador.ESCUDO_COLOR[p.raza]
-	var capas := p.escudo + p.savia_escudo
-	for l in capas:
-		var d := (p.vidas + 0.6 + l) * paso
-		var o2 := Vector2(cx + (d if izq else -d), y + 8.0 * k)
-		draw_arc(o2, 7.0 * k, 0, TAU, 18, Color(ec, alfa), 2.0 * k, true)
 	if not p.vivo:
 		return
 	# abajo: anillo de BOMBA + 4 píldoras de mejoras + injerto
@@ -171,21 +185,87 @@ func _jugador(p: Jugador, v: Dictionary, i: int, n: int, campo: Rect2) -> void:
 		if nv > 0:
 			_pildora(Rect2(r.position, Vector2(r.size.x * nv / 4.0, r.size.y)), Color(mc, 0.85))
 		_icono(tipo, Vector2(r.position.x + r.size.x * 0.5, r.position.y - 13.0 * k), 6.0 * k, Color(mc, 0.9))
+	_barra_casco(p, v, izq, Vector2(cx, yb - rr - 26.0 * k), k)
 	# injerto
 	if p.injerto != "":
 		var ic: Color = Jugador.INJERTO_COLOR[p.injerto]
-		var io := Vector2(anillo.x, yb - rr - 30.0 * k)
+		var io := Vector2(anillo.x, yb - rr - 74.0 * k)
 		_rombo(io, 11.0 * k, Color(ic, 0.9))
 		for l in p.injerto_nivel:
 			draw_circle(io + Vector2((l - (p.injerto_nivel - 1) * 0.5) * 9.0 * k, 18.0 * k), 2.5 * k, ic)
 	# multiplicador y cadena junto a la nave, solo cuando cambian
 	var sp := _a_pantalla(p.pos, campo)
+	# arco fino de casco pegado a la nave: aparece al recibir daño y se queda por debajo del 35 %
+	var fr := p.casco_frac()
+	var vis_arco := clampf(1.6 - p.golpe_t, 0.0, 1.0) if fr >= 0.35 else 1.0
+	if vis_arco > 0.0:
+		var ra := 46.0 * k
+		var a0 := PI * 0.62
+		var span := PI * 0.76
+		draw_arc(sp, ra, a0, a0 + span, 24, Color(1, 1, 1, 0.15 * vis_arco), 3.0 * k, true)
+		var cc := _color_casco(p, c)
+		draw_arc(sp, ra, a0 + span * (1.0 - fr), a0 + span, 24, Color(cc, 0.85 * vis_arco), 3.0 * k, true)
 	if float(v["mult_t"]) > 0.0 and p.mult > 1.05:
 		var a := clampf(float(v["mult_t"]) / 0.4, 0.0, 1.0)
 		draw_string(fino, sp + Vector2(34.0 * k, -30.0 * k - (1.3 - float(v["mult_t"])) * 16.0), "x%.1f" % p.mult, HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 * k), Color(c.lerp(Color.WHITE, 0.5), a))
 	if float(v["cadena_t"]) > 0.0:
 		var a2 := clampf(float(v["cadena_t"]) / 0.4, 0.0, 1.0)
 		draw_string(Estilo.titulo(), sp + Vector2(-90.0 * k, -40.0 * k - (1.2 - float(v["cadena_t"])) * 20.0), str(p.cadena), HORIZONTAL_ALIGNMENT_RIGHT, 56.0 * k, int(30 * k), Color(c, a2))
+
+
+func _color_casco(p: Jugador, c: Color) -> Color:
+	var fr := p.casco_frac()
+	if fr < Jugador.PELIGRO:
+		var lat := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)
+		return Color(1.0, 0.15 + 0.15 * lat, 0.08).lerp(Color(1, 0.6, 0.5), lat * 0.4)
+	return c.lerp(Color.WHITE, 0.15)
+
+
+## Barra de CASCO grande y clara (abajo, sobre las mejoras): casco en el color de la raza, el
+## trozo perdido se vacía con retardo, la capa de ESCUDO encima en su color, y las cargas de
+## ESQUIVA a su lado.
+func _barra_casco(p: Jugador, _v: Dictionary, izq: bool, o: Vector2, k: float) -> void:
+	var w := 300.0 * k
+	var h := 14.0 * k
+	var x := o.x if izq else o.x - w
+	var r := Rect2(x, o.y - h * 0.5, w, h)
+	var c := p.color()
+	_pildora(r, Color(1, 1, 1, 0.1))
+	var fr := p.casco_frac()
+	var fv := clampf(p.casco_vis / p.casco_max, 0.0, 1.0)
+	if fv > fr:
+		_pildora(_tramo(r, fv, izq), Color(1.0, 0.85, 0.75, 0.7))
+	if fr > 0.0:
+		_pildora(_tramo(r, fr, izq), _color_casco(p, c))
+	# marcas cada 25 puntos
+	var n := int(p.casco_max / 25.0)
+	for i in range(1, n):
+		var mx := r.position.x + r.size.x * float(i) / n
+		draw_line(Vector2(mx, r.position.y + 2), Vector2(mx, r.end.y - 2), Color(0, 0, 0, 0.35), 1.0)
+	# capa de ESCUDO (cada carga es un segmento encima de la barra)
+	var ec: Color = Jugador.ESCUDO_COLOR[p.raza]
+	var capas := p.escudo + p.savia_escudo
+	var maxe := maxi(1, p.escudo_max() + (1 if p.raza == "brotes" else 0))
+	var sw := (w - 6.0 * k * (maxe - 1)) / maxe
+	for i in capas:
+		var sx := r.position.x + i * (sw + 6.0 * k) if izq else r.end.x - (i + 1) * sw - i * 6.0 * k
+		_pildora(Rect2(sx, r.position.y - 9.0 * k, sw, 5.0 * k), Color(ec, 0.95))
+	# cargas de ESQUIVA
+	for i in Jugador.ESQUIVA_CARGAS:
+		var q := Vector2(r.end.x + 16.0 * k + i * 16.0 * k, o.y) if izq else Vector2(r.position.x - 16.0 * k - i * 16.0 * k, o.y)
+		var lista := p.esquiva_cargas > i
+		if lista:
+			_rombo(q, 7.0 * k, Color(c.lerp(Color.WHITE, 0.3), 0.95))
+		else:
+			var fc := clampf(p.esquiva_recarga, 0.0, 1.0) if i == p.esquiva_cargas else 0.0
+			_rombo(q, 7.0 * k, Color(1, 1, 1, 0.12))
+			if fc > 0.2:
+				_rombo(q, 7.0 * k * fc, Color(c, 0.6))
+
+
+func _tramo(r: Rect2, f: float, izq: bool) -> Rect2:
+	var w := maxf(r.size.y, r.size.x * f)
+	return Rect2(r.position.x if izq else r.end.x - w, r.position.y, w, r.size.y)
 
 
 func _miles(x: int) -> String:
