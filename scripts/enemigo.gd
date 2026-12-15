@@ -64,10 +64,20 @@ var _cd_at := 1.0
 const AVISO := 0.5
 const AVISO_JEFE := 0.6
 const ATAQUE_JEFE := 1.2
-# jefes: un patrón a la vez (sesión: aviso → ataque ~1,2 s → respiro)
+# jefes: un patrón a la vez (sesión: aviso → ataque ~1,2 s → respiro); más largo y más seguido
+# en cada fase
 var _ses: Dictionary = {}
 var _ses_i := 0
 var _ses_cd := 1.0
+# embestida anunciada (enemigos ligeros): se frena, marca su línea y cruza el campo por ella
+const AVISO_EMB := 0.75
+var _emb := ""                     # "" · "aviso" · "carga"
+var _emb_t := 0.0
+var _emb_dir := Vector2.DOWN
+var _emb_v := 470.0
+# quieto mientras su rayo avisa o está encendido (un rayo que se arrastra no se puede leer)
+var _ancla := 0.0
+var ataque: Dictionary = {}        # su ataque registrado en el director (se libera si muere antes)
 
 
 static func crear(j, clave_: String, p: Vector2, mov_: Dictionary, elite_ := false, k_hp := 1.0) -> Enemigo:
@@ -288,6 +298,14 @@ func _avisos_armas() -> void:
 	var c: Color = GR.COLOR.get(fac, GR.COLOR["imperio"])[0]
 	# aviso legible: la boca se enciende y tres puntos marcan hacia dónde va a salir
 	if not jefe:
+		if _emb == "aviso":
+			# la línea de la embestida: gas que se enciende desde la nave hacia donde va a cruzar
+			var ke := 1.0 - _emb_t / AVISO_EMB
+			part.marca(pos, (16.0 + r * 0.7) * (0.6 + 0.6 * ke), c, ke)
+			for m in 6:
+				var km := clampf(ke * 1.6 - m * 0.12, 0.0, 1.0)
+				part.marca(pos + _emb_dir * (r + 20.0 + m * 34.0), 9.0 + 5.0 * km, c, km * (1.0 - m * 0.1))
+			return
 		if _aviso >= 0.0 and forma != "rayo":
 			var k0 := 1.0 - _aviso / AVISO
 			part.marca(pos, (14.0 + r * 0.6) * (0.5 + 0.7 * k0), c, k0)
@@ -379,8 +397,12 @@ func paso(dt: float) -> void:
 	if jefe:
 		_paso_jefe(dt)
 	else:
-		_mover(dt)
-		if pos.y > -10.0 and pos.y < GR.ALTO * 0.72 and pos.x > -10 and pos.x < GR.ANCHO + 10:
+		_ancla = maxf(0.0, _ancla - dt)
+		if _emb != "":
+			_paso_embestida(dt)
+		else:
+			_mover(dt)
+		if _emb == "" and pos.y > -10.0 and pos.y < GR.ALTO * 0.72 and pos.x > -10 and pos.x < GR.ANCHO + 10:
 			entro = true
 			_armas(dt, armas, pos)
 		if fac == "brotes" and t - _ultimo_dano > 1.5 and hp < hpmax:
@@ -429,6 +451,8 @@ func _mover(dt: float) -> void:
 		"persigue":
 			var obj: Vector2 = juego.objetivo(pos)
 			vel = Vector2(clampf((obj.x - pos.x) * 1.5, -v * 0.7, v * 0.7), v * 0.8)
+	if _ancla > 0.0 and tipo != "fijo":
+		vel = Vector2.ZERO
 	# abajo está el jugador y el HUD: las naves que bajan se abren a los lados y salen por ahí
 	if not jefe and tipo != "cruza" and pos.y > GR.ALTO * 0.62 and clase() != "roca":
 		var lado3 := -1.0 if pos.x < GR.ANCHO * 0.5 else 1.0
@@ -436,7 +460,8 @@ func _mover(dt: float) -> void:
 		vel = Vector2(lerpf(vel.x, lado3 * maxf(v, 160.0) * 1.6, k3), vel.y * (1.0 - 0.85 * k3))
 	pos += vel * dt
 	var margen := 120.0
-	if pos.y > GR.ALTO + 60.0 or (entro and (pos.x < -margen or pos.x > GR.ANCHO + margen)) or pos.y < -900.0:
+	if pos.y > GR.ALTO + 60.0 or (entro and (pos.x < -margen or pos.x > GR.ANCHO + margen)) or pos.y < -900.0 \
+			or (tipo != "cruza" and (pos.x < -margen * 3.0 or pos.x > GR.ANCHO + margen * 3.0)):
 		fuera = true
 	if tipo == "cruza" and (pos.x < -margen * 2.5 or pos.x > GR.ANCHO + margen * 2.5):
 		fuera = true
@@ -459,6 +484,9 @@ func _armas_comun(dt: float, o: Vector2) -> void:
 		return
 	if _aviso >= 0.0:
 		_aviso -= dt
+		# el blanco queda fijo al empezar el aviso; si el tirador se mueve, la puntería lo sigue
+		if forma != "muro":
+			_dir = (_obj - o).normalized()
 		if _aviso < 0.0:
 			Patrones.disparar_forma(juego, fac, o, forma, _dir, _obj, _w_at)
 		return
@@ -471,14 +499,28 @@ func _armas_comun(dt: float, o: Vector2) -> void:
 		_cd_at = 0.3
 		return
 	var ok := false
+	var dist := o.distance_to(obj)
+	if puede_embestir() and randf() < float(juego.prob_embestida()):
+		# embestida anunciada en vez del disparo: cuenta como un ataque apuntado más
+		_emb_v = float(juego.vel_embestida())
+		if juego.pedir_ataque(0, _emb_v, AVISO_EMB, 0.0, grupo, "embestida", dist):
+			ataque = juego.ataques.back()
+			_emb = "aviso"
+			_emb_t = AVISO_EMB
+			_emb_dir = (obj - o).normalized()
+			_cd_at = 99.0
+			return
 	if forma == "rayo":
-		ok = juego.pedir_ataque(0, 0.0, float(_w_at.get("aviso", 0.9)), float(_w_at.get("dur", 1.0)) + float(_w_at.get("aviso", 0.9)), grupo)
+		var av := float(_w_at.get("aviso", 0.9))
+		ok = juego.pedir_ataque(0, 0.0, av, float(_w_at.get("dur", 1.0)), grupo, "rayo", dist)
 	else:
-		ok = juego.pedir_ataque(Patrones.balas_de(forma, o, obj), Patrones.v_forma(_w_at), AVISO, 0.0, grupo)
+		ok = juego.pedir_ataque(Patrones.balas_de(forma, o, obj), Patrones.v_forma(_w_at), AVISO, 0.0, grupo,
+			Juego.tipo_ataque(forma), absf(obj.y - o.y) if forma == "muro" else dist)
 	if not ok:
-		_cd_at = randf_range(0.2, 0.5)
+		_cd_at = randf_range(0.15, 0.35)
 		return
-	_cd_at = float(_w_at["cd"]) * 1.3
+	ataque = juego.ataques.back()
+	_cd_at = float(_w_at["cd"]) * 1.1
 	_obj = obj
 	_dir = Vector2.DOWN if forma == "muro" else (obj - o).normalized()
 	if forma == "rayo":
@@ -488,8 +530,49 @@ func _armas_comun(dt: float, o: Vector2) -> void:
 			var ry: Dictionary = est["rayo"]
 			ry["sigue"] = self
 			ry["off"] = Vector2.ZERO
+			anclar_rayo(ry)
 	else:
 		_aviso = AVISO
+
+
+## Se queda quieto mientras su rayo avisa y está encendido
+func anclar_rayo(ry: Dictionary) -> void:
+	var d := float(ry["dur"])
+	_ancla = maxf(_ancla, float(ry["aviso"]) + (d if d > 0.0 else 1.0) - float(ry["t"]) + 0.05)
+
+
+## Enemigos ligeros que se mueven (drones, constructoras, despojos, esquirlas, semillas) embisten
+func puede_embestir() -> bool:
+	return not jefe and clase() == "nave" and float(info.get("hp", 99)) <= 26.0 and String(mov.get("tipo", "")) != "cruza"
+
+
+func embistiendo() -> bool:
+	return _emb != ""
+
+
+## Distancia de `p` a la línea por la que embiste (desde donde está ahora hacia adelante)
+func distancia_embestida(p: Vector2) -> float:
+	var t := maxf(0.0, (p - pos).dot(_emb_dir))
+	return p.distance_to(pos + _emb_dir * t)
+
+
+## Aviso: se frena, tiembla y marca su línea con gas; carga: cruza el campo en línea recta y sale
+func _paso_embestida(dt: float) -> void:
+	if _emb == "aviso":
+		_emb_t -= dt
+		vel *= maxf(0.0, 1.0 - 6.0 * dt)
+		pos += vel * dt - _emb_dir * 14.0 * dt      # retrocede un poco: toma impulso
+		if _emb_t <= 0.0:
+			_emb = "carga"
+			Sfx.play("tiro_enemigo")
+		return
+	vel = _emb_dir * _emb_v
+	pos += vel * dt
+	if juego.dibujar and juego.particulas != null and randf() < 0.6:
+		var c: Color = GR.COLOR.get(fac, GR.COLOR["imperio"])[0]
+		juego.particulas.gas(pos - _emb_dir * r, r * 1.1, c, 0.35, -_emb_dir * 40.0, 0.6, 0.8)
+	if pos.y > GR.ALTO + 60.0 or pos.y < -120.0 or pos.x < -120.0 or pos.x > GR.ANCHO + 120.0:
+		fuera = true
 
 
 ## Origen de la sesión de ataque de un jefe (la pieza puede moverse)
@@ -551,12 +634,20 @@ func _armas_jefe(dt: float) -> void:
 		var a: Dictionary = c2[0]
 		var w: Dictionary = a["w"]
 		var es_rayo := String(w["p"]) in ["laser", "barrido", "amarre", "cortina", "relampago"]
-		var dur := (float(w.get("dur", 1.0)) + float(w.get("aviso", 0.9))) if es_rayo else 0.0
-		if not juego.pedir_ataque(_n_estimado(juego, w), float(w.get("v", 150.0)), AVISO_JEFE, dur):
-			_ses_cd = 0.2
+		var sesion := sesion_jefe()
+		var o0: Vector2 = pos + (Vector2.ZERO if c2[1] == null else ((c2[1] as Dictionary)["off"] as Vector2)) + (w.get("off", Vector2.ZERO) as Vector2)
+		var obj0: Vector2 = juego.objetivo(o0)
+		var ok := false
+		if es_rayo:
+			ok = juego.pedir_ataque(0, 0.0, AVISO_JEFE + float(w.get("aviso", 0.9)), float(w.get("dur", 1.0)), -1, "rayo")
+		else:
+			ok = juego.pedir_ataque(_n_estimado(juego, w), float(w.get("v", 150.0)) * Patrones.V_JEFE, AVISO_JEFE, sesion, -1,
+				Juego.tipo_ataque(String(w["p"])), o0.distance_to(obj0))
+		if not ok:
+			_ses_cd = 0.15
 			return
 		_ses_i += 1
-		_ses = {"a": a, "aviso": AVISO_JEFE, "t": ATAQUE_JEFE, "rayo": es_rayo, "hecho": false}
+		_ses = {"a": a, "aviso": AVISO_JEFE, "t": sesion, "rayo": es_rayo, "hecho": false}
 		if c2[1] != null:
 			_ses["pieza"] = c2[1]
 		var o: Vector2 = _ses_origen()
@@ -573,7 +664,7 @@ func _armas_jefe(dt: float) -> void:
 	_ses["t"] = float(_ses["t"]) - dt
 	var a3: Dictionary = _ses["a"]
 	var w3: Dictionary = a3["w"]
-	a3["cd"] = float(a3["cd"]) - dt * float(juego.cad_k) * 1.3
+	a3["cd"] = float(a3["cd"]) - dt * float(juego.cad_k) * (1.3 + 0.2 * fase)
 	if float(a3["cd"]) <= 0.0 and not (bool(_ses["rayo"]) and bool(_ses["hecho"])):
 		a3["cd"] = maxf(float(w3["cd"]), 0.12)
 		if juego.balas.ene.n + _n_estimado(juego, w3) <= juego.tope_balas():
@@ -587,7 +678,12 @@ func _terminar_sesion() -> void:
 	if not _ses.is_empty():
 		((_ses["a"] as Dictionary)["est"] as Dictionary).erase("obj_fijo")
 	_ses = {}
-	_ses_cd = Juego.RESPIRO
+	_ses_cd = maxf(0.25, Juego.RESPIRO - 0.15 * fase)
+
+
+## Segundos de ataque de una sesión del jefe: 1,2 en la primera fase, más en las siguientes
+func sesion_jefe() -> float:
+	return ATAQUE_JEFE + 0.35 * fase
 
 
 func _fuego_jefe(a: Dictionary, desde: Vector2) -> void:
@@ -606,6 +702,7 @@ func _fuego_jefe(a: Dictionary, desde: Vector2) -> void:
 		var ry: Dictionary = a["est"]["rayo"]
 		ry["sigue"] = self
 		ry["off"] = desde - pos
+		anclar_rayo(ry)
 		a["est"].erase("rayo")
 
 
@@ -718,6 +815,7 @@ func _paso_jefe(dt: float) -> void:
 		return
 	invul = maxf(0.0, invul - dt)
 	fase_t += dt
+	_ancla = maxf(0.0, _ancla - dt)
 	if titan():
 		_danio_titan(dt)
 	match String(fases[fase].get("mov", "quieto")):
@@ -726,6 +824,9 @@ func _paso_jefe(dt: float) -> void:
 			vel = Vector2((objx - pos.x) * 1.5, (_y_meta + sin(t * 0.6) * 18.0 - pos.y) * 1.5)
 		_:
 			vel = Vector2((GR.ANCHO * 0.5 + sin(t * 0.2) * 20.0 - pos.x), (_y_meta - pos.y)) * 1.2
+	vel.x = clampf(vel.x, -170.0, 170.0)
+	if _ancla > 0.0 or (not _ses.is_empty() and bool(_ses["rayo"])):
+		vel = Vector2.ZERO               # quieto mientras avisa o dispara un rayo
 	pos += vel * dt
 	_mover_piezas(dt)
 	if invul <= 0.0:

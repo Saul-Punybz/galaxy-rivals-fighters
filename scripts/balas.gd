@@ -480,6 +480,9 @@ func _llenar(p: Pool, mm: MultiMesh, buf: PackedFloat32Array, _k: float) -> void
 		buf[o + 10] = fy * zs * l
 		buf[o + 11] = ccz + (-cp - sp * vv) * tt
 		var c := p.col[i]
+		var resta := p.vida[i] - p.edad[i]
+		if resta < 0.35 and p == ene:
+			c.a *= maxf(resta, 0.0) / 0.35          # las de vida corta (arcos) se apagan, no desaparecen
 		buf[o + 12] = c.r
 		buf[o + 13] = c.g
 		buf[o + 14] = c.b

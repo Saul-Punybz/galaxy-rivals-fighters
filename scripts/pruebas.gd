@@ -185,7 +185,7 @@ func _prueba_choque_y_roce() -> void:
 	var vidas := p.vidas
 	var c0 := p.casco
 	j._choques(GR.PASO)
-	ok("bala chica encima del jugador le quita 15-20 de casco y no una vida", p.vidas == vidas and c0 - p.casco >= 15.0 and c0 - p.casco <= 20.0,
+	ok("bala chica encima del jugador le quita 30-34 de casco y no una vida", p.vidas == vidas and c0 - p.casco >= 30.0 and c0 - p.casco <= 34.0,
 		"vidas %d casco %.0f" % [p.vidas, p.casco])
 	ok("tras el golpe queda invulnerable ~0.8 s", p.invul > 0.7 and p.invul <= 0.8)
 	p.invul = 0.0
@@ -208,7 +208,7 @@ func _prueba_choque_y_roce() -> void:
 	var r: Dictionary = j.rayos.nuevo(p.pos + Vector2(0, -200), PI * 0.5, 400.0, 10.0, Color.WHITE, 0.0, 1.0, true)
 	var v2 := p.casco
 	j._choques(GR.PASO)
-	ok("rayo enemigo encendido quita ~40 de casco", absf(v2 - p.casco - Juego.DANO_RAYO) < 0.1, "%.0f" % p.casco)
+	ok("rayo enemigo encendido quita ~45 de casco", absf(v2 - p.casco - Juego.DANO_RAYO) < 0.1, "%.0f" % p.casco)
 	r["vivo"] = false
 	# amarre frena sin dañar
 	p.invul = 0.0
@@ -864,6 +864,7 @@ func _prueba_nivel_real() -> void:
 		_main.add_child(j)
 		j.iniciar({"naves": ["catedral"], "disps": ["teclado"], "dificultad": "normal", "nivel": num, "calidad": 0, "aspecto": 16.0 / 9.0, "invencible": true})
 		j.bot = Bot.new()
+		j.bot.perfil = "atento"          # esquiva con la nave visible, como la mide _hay_salida
 		var p: Jugador = j.jugadores[0]
 		var sobre_tope := 0
 		var sobre_ataques := 0
@@ -910,8 +911,9 @@ func _prueba_nivel_real() -> void:
 
 ## ¿Puede la nave (círculo del ancho visible de la Catedral) sobrevivir 2 s desde `desde`? Las balas
 ## van rectas: su posición futura es exacta. Los rayos cuentan mientras estén encendidos o a
-## punto de encenderse.
-func _hay_salida(j: Juego, desde: Vector2, vel: float) -> bool:
+## punto de encenderse (`margen` s antes: reacción humana), con el giro de los barridos. El hilo
+## guía de las ráfagas no daña y no cuenta.
+func _hay_salida(j: Juego, desde: Vector2, vel: float, margen := 0.25) -> bool:
 	var CEL := 30.0
 	var DT := 0.1
 	var Y0 := 300.0
@@ -942,13 +944,17 @@ func _hay_salida(j: Juego, desde: Vector2, vel: float) -> bool:
 					if Vector2(cx * CEL + CEL * 0.5, cy * CEL + CEL * 0.5 + Y0).distance_to(q) < rr:
 						tapa[Vector2i(cx, cy)] = true
 		for r in j.rayos.lista:
-			if not r["enemigo"]:
+			if not r["enemigo"] or r.get("guia", false) or r["amarre"]:
 				continue
 			var tr := float(r["t"]) + t
-			var on := tr >= float(r["aviso"]) and (float(r["dur"]) < 0.0 or tr <= float(r["aviso"]) + float(r["dur"]))
+			var on := tr >= float(r["aviso"]) - margen and (float(r["dur"]) < 0.0 or tr <= float(r["aviso"]) + float(r["dur"]))
 			if on:
+				var rf: Dictionary = r
+				if r.has("giro"):
+					rf = r.duplicate()
+					rf["ang"] = float(r["ang"]) + float(r["giro"]) * maxf(0.0, tr - maxf(float(r["aviso"]), float(r["t"])))
 				for c in alc:
-					if Rayos.distancia(r, Vector2(c.x * CEL + CEL * 0.5, c.y * CEL + CEL * 0.5 + Y0)) < float(r["ancho"]) * 0.9 + radio_nave:
+					if Rayos.distancia(rf, Vector2(c.x * CEL + CEL * 0.5, c.y * CEL + CEL * 0.5 + Y0)) < float(r["ancho"]) * 0.9 + radio_nave:
 						tapa[c] = true
 		for c in tapa:
 			alc.erase(c)

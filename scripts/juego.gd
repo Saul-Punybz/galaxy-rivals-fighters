@@ -398,6 +398,9 @@ func paso(dt: float) -> void:
 		var e: Enemigo = enemigos[i]
 		e.paso(dt)
 		if e.muerto or e.fuera:
+			# su ataque aún no salió: el director lo suelta para que otro tome el turno
+			if not e.ataque.is_empty() and float(e.ataque["fuego"]) > t_total:
+				ataques.erase(e.ataque)
 			if e.jefe and e.muerto:
 				_jefe_vencido(e)
 			e.quitar_nodo()
@@ -602,7 +605,7 @@ func _choques(dt: float) -> void:
 	balas.paso_jugador(dt, enemigo_cercano, _pegar)
 	# rayos
 	for r in rayos.lista:
-		if not rayos.activo(r):
+		if not rayos.activo(r) or r.get("guia", false):
 			continue
 		if r["enemigo"]:
 			for j in jugadores:
@@ -627,8 +630,8 @@ func _choques(dt: float) -> void:
 		ja.append(1 if j.vivo else 0)
 	var res := balas.paso_enemigas(dt, jp, jr, ja, Jugador.ROCE_R)
 	for g in res[0]:
-		# bala chica ~15-20, grande o espina ~25-30
-		_golpe(jugadores[int(g[0])], lerpf(16.0, 28.0, clampf((float(g[1]) - 5.0) / 8.0, 0.0, 1.0)))
+		# bala chica 30, grande 34: 3–4 errores vacían una nave ligera (100), 5 una pesada (150)
+		_golpe(jugadores[int(g[0])], lerpf(DANO_BALA, DANO_BALA + 4.0, clampf((float(g[1]) - 6.0) / 6.0, 0.0, 1.0)))
 	for ri in res[1]:
 		jugadores[ri].rozar()
 		roces_nivel += 1
@@ -694,13 +697,24 @@ func _k_jefe(dueno: int) -> float:
 	return float(Jugador.NAVES[(jugadores[dueno] as Jugador).nave].get("k_jefe", 1.0))
 
 
-const DANO_RAYO := 40.0          # rayo o choque de cuerpo
+const DANO_RAYO := 45.0          # rayo o choque de cuerpo (embestidas incluidas)
+const DANO_BALA := 30.0          # bala chica; las grandes, hasta +4
 
 
 func _golpe(j: Jugador, dano := 18.0) -> void:
-	var res := j.golpear(dano)
+	var res := ""
+	if defensa_medida:
+		# medición: supone la defensa recortada (APOYO no absorbe golpes)
+		var dr: Array = j.drones
+		j.drones = []
+		res = j.golpear(dano)
+		j.drones = dr
+	else:
+		res = j.golpear(dano)
 	if res == "nada":
 		return
+	golpes_total += 1
+	golpes_tipo[res] = int(golpes_tipo.get(res, 0)) + 1
 	vibrar(j, 0.8 if res in ["vida", "fuera"] else 0.4, 0.3)
 	if res in ["vida", "fuera"]:
 		balas.cancelar(j.pos, 140.0, false)
@@ -835,23 +849,59 @@ var _turno := 0.0
 
 
 # ---------------------------------------------------------------- director de ataques
-# Los enemigos piden permiso para atacar. Un ataque vivo cuenta hasta que su frente baja el 60 %
-# del alto; uno nuevo no empieza hasta que el anterior bajó el 35 % y pasó el respiro de ~1 s.
-# El tope de balas impide EMPEZAR un ataque; nunca lo recorta a medias.
+# Los enemigos piden permiso para atacar. Cada ataque sabe cuándo LLEGA a la fila del jugador
+# (intervalo [l0, l1]: balas al cruzarla, rayo mientras está encendido, sesión de jefe de la
+# primera a la última descarga). Un ataque está vivo desde que se anuncia hasta que hizo la mitad
+# del camino (rayo: hasta encenderse; embestida: hasta llegar); entonces puede anunciarse el
+# siguiente, así que no hay respiros vacíos. Reglas:
+#   · vivos a la vez: 1 en niveles 1–2 y en ASISTIDO, 2 en NORMAL desde el 3, 3 en DURO;
+#   · las llegadas se separan al menos `separacion()` s: de a uno por vez en la fila del jugador;
+#   · dos "barreras" (muro, arco, cruz) o una barrera y un rayo nunca se cruzan: se combinan una
+#     barrera con algo apuntado (o una embestida), que obliga a moverse después del hueco;
+#   · el tope de balas impide EMPEZAR un ataque; nunca lo recorta a medias.
 var curvas := false                  # solo DURO: balas con curva
-var ataques: Array = []              # {t0, fuego, fin, t35, n, jefe}
+var ataques: Array = []              # {t0, fuego, l0, l1, n, tipo}
 var _respiro_hasta := 0.0
 var _grupo_cd := {}                  # formación → instante desde el que puede volver a atacar
 var _grupo_id := 0
-const RESPIRO := 1.0
+var ataques_total := {}              # por tipo, para medir
+var defensa_medida := false          # `--medir`: APOYO no absorbe (supuesto de la defensa nueva)
+var golpes_tipo := {}                # escudo · apoyo · casco · vida · fuera, para medir
+var golpes_total := 0                # golpes recibidos (escudo, apoyo o casco), para medir
+const RESPIRO := 0.6                 # entre sesiones de un jefe (fase 1; baja con las fases)
+const VIVO_K := 0.5                  # un ataque de balas deja de contar como vivo a mitad de camino
 
 
 func max_ataques() -> int:
 	if dificultad == "asistido" or num <= 2:
-		return 1
+		return 2 if dificultad == "duro" else 1
 	if dificultad == "duro":
 		return 3
 	return 2
+
+
+## Segundos mínimos entre dos llegadas a la fila del jugador
+func separacion() -> float:
+	match dificultad:
+		"asistido": return 1.5
+		"duro": return 0.45
+	return 0.7 if num <= 2 else 0.55
+
+
+## Pausa mínima entre dos anuncios (que los avisos no se encimen)
+func respiro_anuncio() -> float:
+	return {"asistido": 0.9, "normal": 0.25, "duro": 0.15}.get(dificultad, 0.25)
+
+
+## Probabilidad de que un enemigo ligero embista en vez de disparar
+func prob_embestida() -> float:
+	var base := lerpf(0.25, 0.35, clampf((num - 1) / 3.0, 0.0, 1.0))
+	return base * {"asistido": 0.5, "normal": 1.0, "duro": 1.3}.get(dificultad, 1.0)
+
+
+## Velocidad de una embestida (px/s)
+func vel_embestida() -> float:
+	return 470.0 * clampf(vel_k / 0.72, 0.7, 1.4)
 
 
 ## Balas enemigas en pantalla como máximo (NORMAL: niveles 1–2 → 20, 3–4 → 30, 5–8 → 40,
@@ -866,23 +916,35 @@ func tope_balas() -> int:
 func ataques_vivos() -> int:
 	var n := 0
 	for a in ataques:
-		if float(a["fin"]) > t_total:
+		if float(a["lv"]) > t_total:
 			n += 1
 	return n
 
 
-## ¿Puede empezar un ataque de `n` balas a velocidad `v` (px/s, antes de vel_mult) con `aviso` s?
-## Si sí, queda registrado. `dur` > 0 para rayos (su vida en vez del recorrido).
-func pedir_ataque(n: int, v: float, aviso: float, dur := 0.0, grupo := -1) -> bool:
+## Tipo de ataque para el director según la forma o el patrón
+static func tipo_ataque(forma_o_patron: String) -> String:
+	match forma_o_patron:
+		"rayo", "laser", "barrido", "amarre", "cortina", "relampago":
+			return "rayo"
+		"muro", "anillo", "arco", "cruz", "espiral", "espiral_doble", "flor", "rejilla", "lluvia", "racimo", "retardo", "gravedad":
+			return "barrera"
+		"embestida":
+			return "embestida"
+	return "apuntado"
+
+
+## ¿Puede empezar un ataque? Si sí, queda registrado.
+##   n: balas · v: px/s antes de vel_mult · aviso: s hasta el primer disparo
+##   dur: rayos → segundos encendido; jefes → segundos de la sesión; embestida → su recorrido
+##   tipo: "apuntado" · "barrera" · "rayo" · "embestida" · dist: px del origen al jugador
+func pedir_ataque(n: int, v: float, aviso: float, dur := 0.0, grupo := -1, tipo := "apuntado", dist := 450.0) -> bool:
 	var i := 0
 	while i < ataques.size():
-		if float(ataques[i]["fin"]) <= t_total:
+		if float(ataques[i]["l1"]) + 3.0 <= t_total:
 			ataques.remove_at(i)
 		else:
 			i += 1
-	if t_total < _respiro_hasta or ataques.size() >= max_ataques():
-		return false
-	if not ataques.is_empty() and t_total < float(ataques[ataques.size() - 1]["t35"]):
+	if t_total < _respiro_hasta or ataques_vivos() >= max_ataques():
 		return false
 	if grupo >= 0 and t_total < float(_grupo_cd.get(grupo, 0.0)):
 		return false
@@ -892,14 +954,38 @@ func pedir_ataque(n: int, v: float, aviso: float, dur := 0.0, grupo := -1) -> bo
 			pendientes += int(a["n"])
 	if balas.ene.n + pendientes + n > tope_balas():
 		return false
-	var ve := maxf(v * balas.vel_mult, 40.0)
 	var fuego := t_total + aviso
-	var recorrido := (dur + 0.3) if dur > 0.0 else GR.ALTO * 0.6 / ve
-	var t35 := (dur * 0.5) if dur > 0.0 else GR.ALTO * 0.35 / ve
-	ataques.append({"t0": t_total, "fuego": fuego, "fin": fuego + recorrido, "t35": fuego + t35, "n": n})
-	_respiro_hasta = fuego + RESPIRO
+	var l0 := fuego
+	var l1 := fuego
+	var lv := fuego                  # hasta cuándo cuenta como vivo (anunciado o lejos todavía)
+	if tipo == "rayo":
+		l1 = fuego + dur
+	elif tipo == "embestida":
+		l0 = fuego + dist / maxf(v, 40.0)
+		l1 = l0
+		lv = l0
+	else:
+		var ve := maxf(v * balas.vel_mult, 40.0)
+		l0 = fuego + dist / ve
+		l1 = l0 + dur
+		lv = fuego + (l0 - fuego) * VIVO_K + dur * 0.5
+	var sep := separacion()
+	var duro_tipo := tipo in ["barrera", "rayo"]
+	for a in ataques:
+		var b0 := float(a["l0"])
+		var b1 := float(a["l1"])
+		if l0 < b1 + sep and b0 < l1 + sep:
+			return false
+		# dos barreras (o barrera y rayo) nunca vivas a la vez
+		if duro_tipo and String(a["tipo"]) in ["barrera", "rayo"] and b1 + sep > t_total:
+			return false
+	ataques.append({"t0": t_total, "fuego": fuego, "l0": l0, "l1": l1, "lv": lv, "n": n, "tipo": tipo})
+	ataques_total[tipo] = int(ataques_total.get(tipo, 0)) + 1
+	if OS.has_environment("GR_TRAZA"):
+		print("AT %.2f %s n%d llega %.2f vivo %.2f comunes %d" % [t_total, tipo, n, l0, lv, comunes_en_pantalla()])
+	_respiro_hasta = t_total + respiro_anuncio()
 	if grupo >= 0:
-		_grupo_cd[grupo] = fuego + 2.5
+		_grupo_cd[grupo] = fuego + 1.8
 	return true
 
 
@@ -1195,11 +1281,46 @@ func dibujar_todo() -> void:
 			(n.get_child(0) as Node3D).rotation = Vector3(0.6, float(it["t"]) * 3.0, 0.0)
 	balas.dibujar_todo()
 	rayos.dibujar()
+	_bandas_arco()
 	particulas.dibujar()
 	if camara != null:
 		camara.position = _cam_base + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * _sacudida * 0.03
 	if hud != null:
 		hud.actualizar()
+
+
+## Banda tenue de gas entre las balas vecinas de cada arco (`Patrones.arco`): el arco se lee como
+## una forma aunque se abra. Dos bocanadas por tramo, con semilla fija por arco y tramo.
+func _bandas_arco() -> void:
+	if particulas == null:
+		return
+	var b := balas.ene
+	var grupos := {}
+	for i in b.n:
+		if b.a1[i] > 0.0 and b.comp[i] == 0:
+			var g: Dictionary = grupos.get(b.a1[i], {})
+			g[int(b.a2[i])] = i
+			grupos[b.a1[i]] = g
+	for id in grupos:
+		var g: Dictionary = grupos[id]
+		for k in g:
+			var sig: int = int(k) + (1 if int(k) > 0 else -1)
+			if not g.has(sig):
+				continue
+			var i0: int = g[k]
+			var i1: int = g[sig]
+			var p0 := b.pos[i0]
+			var p1 := b.pos[i1]
+			var d := p0.distance_to(p1)
+			if d < 4.0 or d > Patrones.ancho_nave() * 1.6:
+				continue
+			# se apaga con las balas
+			var vida_k := clampf((b.vida[i0] - b.edad[i0]) / 0.35, 0.0, 1.0) * clampf(b.edad[i0] / 0.2, 0.0, 1.0)
+			var c: Color = b.col[i0]
+			c.a = 0.22 * vida_k
+			for m in 2:
+				var q := p0.lerp(p1, (m + 1) / 3.0)
+				particulas.marca(q, d * 0.95 + 10.0, c, 1.0, Particulas.GAS, 0.9, fmod(float(id) * 0.37 + absf(float(k)) * 0.11 + m * 0.05, 1.0))
 
 
 func resumen() -> Dictionary:

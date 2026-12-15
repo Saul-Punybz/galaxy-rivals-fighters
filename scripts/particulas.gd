@@ -30,6 +30,7 @@ var _m_tam := PackedFloat32Array()
 var _m_tipo := PackedInt32Array()
 var _m_col := PackedColorArray()
 var _m_k := PackedFloat32Array()
+var _m_sem := PackedFloat32Array()
 var _mm: MultiMesh
 var _buf := PackedFloat32Array()
 
@@ -108,7 +109,7 @@ func impacto(p: Vector2, c: Color, fuerza := 1.0, dir := Vector2(0, 1)) -> void:
 
 
 ## Marca de un cuadro: carga en una boca (k 0..1), ascua de contacto, boca encendida
-func marca(p: Vector2, tam_px: float, c: Color, k := 1.0, t := CARGA, h := 1.2) -> void:
+func marca(p: Vector2, tam_px: float, c: Color, k := 1.0, t := CARGA, h := 1.2, semilla := -1.0) -> void:
 	if _m_pos.size() >= CAP_MARCAS:
 		return
 	_m_pos.append(GR.a3d(p, h))
@@ -116,6 +117,7 @@ func marca(p: Vector2, tam_px: float, c: Color, k := 1.0, t := CARGA, h := 1.2) 
 	_m_tipo.append(t)
 	_m_col.append(c)
 	_m_k.append(k)
+	_m_sem.append(semilla)
 
 
 func marca3(p3: Vector3, tam_m: float, c: Color, k := 1.0, t := CARGA) -> void:
@@ -126,6 +128,7 @@ func marca3(p3: Vector3, tam_m: float, c: Color, k := 1.0, t := CARGA) -> void:
 	_m_tipo.append(t)
 	_m_col.append(c)
 	_m_k.append(k)
+	_m_sem.append(-1.0)
 
 
 func paso(dt: float) -> void:
@@ -180,17 +183,17 @@ func dibujar() -> void:
 		_buf[o + 8] = 0.0; _buf[o + 9] = 0.0; _buf[o + 10] = s2; _buf[o + 11] = p4.z
 		var c2 := _m_col[m]
 		_buf[o + 12] = c2.r; _buf[o + 13] = c2.g; _buf[o + 14] = c2.b; _buf[o + 15] = c2.a
-		_buf[o + 16] = float(_m_tipo[m]); _buf[o + 17] = 0.0; _buf[o + 18] = float(m) * 0.137; _buf[o + 19] = _m_k[m]
+		_buf[o + 16] = float(_m_tipo[m]); _buf[o + 17] = 0.0; _buf[o + 18] = _m_sem[m] if _m_sem[m] >= 0.0 else float(m) * 0.137; _buf[o + 19] = _m_k[m]
 		o += 20
 		total += 1
 	_mm.buffer = _buf
 	_mm.visible_instance_count = total
-	_m_pos.clear(); _m_tam.clear(); _m_tipo.clear(); _m_col.clear(); _m_k.clear()
+	_m_pos.clear(); _m_tam.clear(); _m_tipo.clear(); _m_col.clear(); _m_k.clear(); _m_sem.clear()
 
 
 func vaciar() -> void:
 	n = 0
-	_m_pos.clear(); _m_tam.clear(); _m_tipo.clear(); _m_col.clear(); _m_k.clear()
+	_m_pos.clear(); _m_tam.clear(); _m_tipo.clear(); _m_col.clear(); _m_k.clear(); _m_sem.clear()
 
 
 func cuantos() -> int:

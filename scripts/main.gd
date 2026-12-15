@@ -10,6 +10,7 @@ extends Node
 ##   --dificultad=asistido|normal|duro · --nivel=1..12 · --hasta=N · --jefe · --final
 ##   --invencible · --rapido · --sin-intro · --stats
 ##   --captura=S1,S2,...            guarda PNG en capturas/ a esos segundos de juego y sale
+##   --medir=jefes|bots|parado|salida  mediciones de dificultad sin ventana (ver scripts/medir.gd)
 
 const VERSION := "prueba-1"
 
@@ -42,6 +43,11 @@ func _ready() -> void:
 	add_child(capa)
 	if args.has("auto") or args.has("captura") or args.has("vitrina-armas") or args.has("vitrina-titan"):
 		Datos.solo_lectura = true
+	if args.has("medir"):
+		await Medir.correr(self, args)
+		await get_tree().process_frame
+		get_tree().quit(0)
+		return
 	if args.has("prueba"):
 		var p := Pruebas.new()
 		var fallas: int = await p.correr(self)
