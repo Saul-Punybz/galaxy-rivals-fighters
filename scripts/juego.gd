@@ -615,8 +615,11 @@ func _choques(dt: float) -> void:
 				elif d < float(r["ancho"]) * 0.9 + j.hitbox():
 					_golpe(j, DANO_RAYO)
 		elif float(r["dps"]) > 0.0:
-			for e in enemigos:
-				_rayo_contra(r, e, dt)
+			if r.get("primero", false):
+				_rayo_primero(r, dt)
+			else:
+				for e in enemigos:
+					_rayo_contra(r, e, dt)
 	# balas enemigas contra jugadores (y roce)
 	var jp := PackedVector2Array()
 	var jr := PackedFloat32Array()
@@ -685,6 +688,41 @@ func _rayo_contra(r: Dictionary, e: Enemigo, dt: float) -> void:
 		if dibujar and randf() < 0.35:
 			var pc: Vector2 = (r["o"] as Vector2) + Vector2.from_angle(r["ang"]) * dd
 			particulas.chispa(pc, Vector2.from_angle(float(r["ang"]) + PI + randf_range(-1.2, 1.2)) * randf_range(200, 380), randf_range(10, 20), r["color"], 0.18)
+
+
+## Rayo que solo pega a la primera unidad (cuerpo o pieza) que cruza. Deja en el rayo `blanco`
+## (Enemigo o null), `blanco_pz` (índice de la pieza, -1 = cuerpo) y `blanco_p` (punto de contacto),
+## para que su dueño cuente cuánto tiempo lleva pegado (Osario).
+func _rayo_primero(r: Dictionary, dt: float) -> void:
+	var o: Vector2 = r["o"]
+	var f := Vector2.from_angle(r["ang"])
+	var ancho := float(r["ancho"])
+	var mejor: Enemigo = null
+	var mejor_pz := -1
+	var mejor_d := INF
+	var mejor_p := Vector2.ZERO
+	for e in enemigos:
+		if e.muerto or e.muriendo >= 0.0 or (e.jefe and e.invul > 50.0):
+			continue
+		for k in e.piezas.size():
+			var pz: Dictionary = e.piezas[k]
+			if pz["viva"]:
+				var pp: Vector2 = e.pos + (pz["off"] as Vector2)
+				var d := (pp - o).dot(f)
+				if d > -float(pz["r"]) and d < mejor_d and Rayos.distancia(r, pp) < float(pz["r"]) + ancho:
+					mejor = e; mejor_pz = k; mejor_d = d; mejor_p = pp
+		var d2: float = (e.pos - o).dot(f)
+		if d2 > -e.r and d2 < mejor_d and Rayos.distancia(r, e.pos) < e.r + ancho:
+			mejor = e; mejor_pz = -1; mejor_d = d2; mejor_p = e.pos
+	r["blanco"] = mejor
+	r["blanco_pz"] = mejor_pz
+	if mejor == null:
+		return
+	r["blanco_p"] = mejor_p
+	var dano := float(r["dps"]) * dt * fuerza * (_k_jefe(int(r["dueno"])) if mejor.jefe else 1.0)
+	mejor.recibir(dano, mejor_p, int(r["dueno"]), float(r.get("corr", 0.0)) * dt * 2.0)
+	r["golpe_t"] = rayos.reloj
+	r["golpe_d"] = maxf(0.0, mejor_d - (mejor.r if mejor_pz < 0 else float(mejor.piezas[mejor_pz]["r"])) * 0.6)
 
 
 ## Daño contra jefes por nave: empareja cuánto tarda cada nave en tumbar un jefe

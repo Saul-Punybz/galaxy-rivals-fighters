@@ -9,7 +9,8 @@ extends Node3D
 ##   SENO     · avanza por una línea base y oscila a los lados (a1 amplitud, a2 frecuencia, a3 fase)
 ##   RACIMO   · al cumplir a1 segundos revienta en un anillo de a2 balas a a3 px/s
 ##   GRAVEDAD · acelera hacia el punto (a1, a2) con fuerza a3 (balas que se curvan al centro)
-##   BUSCA    · (jugador) gira hacia el enemigo más cercano con fuerza a1
+##   BUSCA    · (jugador) gira hacia el enemigo más cercano con fuerza a1. El HUESO además acelera
+##              (sale lento y con peso) y, sin blanco, endereza hacia arriba.
 ##   RETARDO  · quieta/lenta a1 segundos y luego sale apuntada al jugador a a2 px/s
 
 const ORBE := 0
@@ -18,6 +19,7 @@ const ROMBO := 2
 const ESPINA := 3
 const GLOBO := 4
 const LANZA := 5
+const HUESO := 6          # Marchitos: misil orgánico de hueso con estela de gas
 
 const NORMAL := 0
 const SENO := 1
@@ -27,7 +29,7 @@ const BUSCA := 4
 const RETARDO := 5
 
 const TAM := {ORBE: Vector2(1.0, 1.0), GRANO: Vector2(0.75, 1.7), ROMBO: Vector2(1.0, 1.35), ESPINA: Vector2(0.6, 2.2),
-	GLOBO: Vector2(1.0, 1.0), LANZA: Vector2(0.55, 3.2)}
+	GLOBO: Vector2(1.0, 1.0), LANZA: Vector2(0.55, 3.2), HUESO: Vector2(0.62, 2.1)}
 
 const MAX_ENEMIGAS := 2600
 const MAX_JUGADOR := 900
@@ -56,6 +58,7 @@ class Pool:
 	var due := PackedInt32Array()        # jugador: índice del jugador dueño · enemigas: color secundario
 	var col := PackedColorArray()
 	var ex := PackedFloat32Array()       # jugador: nivel de ARMA (dibujo) · enemigas: raza (dibujo)
+	var est := PackedInt32Array()        # jugador: > 0 = revienta al impactar (queda en `estallidos`)
 	var largo_k := 1.0                   # dibujo: largo extra (estela) y ancho extra
 	var ancho_k := 1.0
 
@@ -69,6 +72,7 @@ class Pool:
 		forma.resize(c); comp.resize(c); flag.resize(c); due.resize(c)
 		col.resize(c)
 		ex.resize(c)
+		est.resize(c)
 
 	func nueva() -> int:
 		if n >= cap:
@@ -77,7 +81,7 @@ class Pool:
 		n += 1
 		acc[i] = 0.0; giro[i] = 0.0; edad[i] = 0.0; vida[i] = 12.0
 		a1[i] = 0.0; a2[i] = 0.0; a3[i] = 0.0; dmg[i] = 1.0
-		comp[i] = 0; flag[i] = 0; due[i] = 0; forma[i] = 0; ex[i] = 0.0
+		comp[i] = 0; flag[i] = 0; due[i] = 0; forma[i] = 0; ex[i] = 0.0; est[i] = 0
 		return i
 
 	func quitar(i: int) -> void:
@@ -90,6 +94,7 @@ class Pool:
 		forma[i] = forma[n]; comp[i] = comp[n]; flag[i] = flag[n]; due[i] = due[n]
 		col[i] = col[n]
 		ex[i] = ex[n]
+		est[i] = est[n]
 
 	func vaciar() -> void:
 		n = 0
@@ -114,6 +119,9 @@ var _mm_fic: MultiMesh
 var _buf_ene := PackedFloat32Array()
 var _buf_jug := PackedFloat32Array()
 var _buf_fic := PackedFloat32Array()
+## impactos de balas que revientan: [posición, dueño, tipo de estallido]; el dueño los recoge en su
+## paso siguiente (se vacían al empezar cada paso de las balas del jugador)
+var estallidos: Array = []
 var _cola_racimo: Array = []           # racimos que reventaron este paso: [pos, n, vel, forma, color, comp]
 var dibujar := true
 
@@ -345,6 +353,7 @@ func _mas_cercano(p: Vector2, jp: PackedVector2Array, jact: PackedInt32Array) ->
 ## o Vector2.INF). `pegar` = Callable(pos, radio, daño, dueño, corrosión) -> bool (true si pegó).
 func paso_jugador(dt: float, buscar: Callable, pegar: Callable) -> void:
 	var p := jug
+	estallidos.clear()
 	var i := 0
 	while i < p.n:
 		var e := p.edad[i] + dt
@@ -354,9 +363,17 @@ func paso_jugador(dt: float, buscar: Callable, pegar: Callable) -> void:
 		var q: Vector2
 		if c == BUSCA and e > 0.08:
 			var obj: Vector2 = buscar.call(p.pos[i])
-			if obj.x != INF:
-				var want := (obj - p.pos[i]).normalized() * v.length()
-				v = v.lerp(want, clampf(p.a1[i] * dt, 0.0, 1.0)).normalized() * v.length()
+			var hueso := p.forma[i] == HUESO
+			var s := v.length()
+			if hueso:
+				s = minf(s + 1100.0 * dt, 820.0)        # sale con peso y gana velocidad
+			if obj.x != INF and (not hueso or obj.y < p.pos[i].y + 40.0):
+				var want := (obj - p.pos[i]).normalized() * s
+				v = v.lerp(want, clampf(p.a1[i] * dt, 0.0, 1.0)).normalized() * s
+			elif hueso:
+				v = v.lerp(Vector2(0.0, -s), clampf(2.0 * dt, 0.0, 1.0)).normalized() * s
+			else:
+				v = v.normalized() * s
 			p.vel[i] = v
 			var b := p.base[i] + v * dt
 			p.base[i] = b
@@ -374,6 +391,8 @@ func paso_jugador(dt: float, buscar: Callable, pegar: Callable) -> void:
 			p.quitar(i)
 			continue
 		if pegar.call(q, p.rad[i], p.dmg[i], p.due[i], p.acc[i], p.col[i]):
+			if p.est[i] > 0:
+				estallidos.append([q, p.due[i], p.est[i]])
 			p.flag[i] -= 1
 			if p.flag[i] <= 0:
 				p.quitar(i)
