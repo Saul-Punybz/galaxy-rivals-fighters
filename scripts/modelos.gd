@@ -322,3 +322,64 @@ static func _casco_nave(r: Node3D, casco: Material, acento: Material, luz: Mater
 	_add(r, _cil(0.0, 0.16, largo, 3), casco, Vector3.ZERO, Vector3(-90, 0, 0), Vector3(1, 1, 0.55))
 	_add(r, _caja(alas, 0.04, 0.28), acento, Vector3(0, 0, 0.15))
 	_add(r, _esfera(0.08, 8), luz, Vector3(0, 0.02, 0.45))
+
+
+# ================================================================ toberas
+
+static var _toberas := {}
+
+## Toberas reales del modelo: puntos de la cara trasera (+Z, la proa mira a -Z) agrupados por
+## cercanía en X e Y. Coordenadas del prototipo (lado mayor = 1, centrado). Se calculan una vez.
+static func toberas(clave: String, maximo := 4) -> Array:
+	if _toberas.has(clave):
+		return _toberas[clave]
+	var out: Array = []
+	var p := _prototipo(clave)
+	if p != null:
+		var pts: Array = []
+		var zmax := -INF
+		for par in _mallas(p, Transform3D.IDENTITY):
+			var m: MeshInstance3D = par[0]
+			var xf: Transform3D = par[1]
+			for s in m.mesh.get_surface_count():
+				var arr := m.mesh.surface_get_arrays(s)
+				var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				var paso := maxi(1, vs.size() / 4000)
+				for i in range(0, vs.size(), paso):
+					var w: Vector3 = xf * vs[i]
+					pts.append(w)
+					zmax = maxf(zmax, w.z)
+		# franja trasera: el 6 % del largo
+		var cola: Array = []
+		for w in pts:
+			if w.z > zmax - 0.06:
+				cola.append(w)
+		cola.sort_custom(func(a, b) -> bool: return a.x < b.x)
+		var grupos: Array = []
+		for w in cola:
+			if grupos.is_empty() or w.x - (grupos[-1][-1] as Vector3).x > 0.035:
+				grupos.append([w])
+			else:
+				grupos[-1].append(w)
+		var centros: Array = []
+		for g in grupos:
+			var c := Vector3.ZERO
+			for w in g:
+				c += w
+			c /= g.size()
+			centros.append([g.size(), Vector3(c.x, c.y, zmax)])
+		centros.sort_custom(func(a, b) -> bool: return a[0] > b[0])
+		# las naves son simétricas: cada tobera descentrada tiene su espejo
+		for k in centros.size():
+			var c: Vector3 = centros[k][1]
+			for cand in [c, Vector3(-c.x, c.y, c.z)]:
+				var repetida := false
+				for o in out:
+					if absf((o as Vector3).x - cand.x) < 0.05:
+						repetida = true
+				if not repetida and out.size() < maximo:
+					out.append(cand)
+	if out.is_empty():
+		out = [Vector3(0, 0, 0.45)]
+	_toberas[clave] = out
+	return out

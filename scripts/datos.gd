@@ -22,9 +22,11 @@ static var ruta_records := RECORDS       # las pruebas usan otra ruta
 
 static func cargar_opciones() -> void:
 	var c := ConfigFile.new()
-	calidad = BAJA if GR.es_movil() else MEDIA
+	calidad = BAJA if GR.es_movil() else ALTA
 	if c.load(OPCIONES) == OK:
-		calidad = int(c.get_value("video", "calidad", calidad))
+		# opciones de antes de la vista nativa (v2): en escritorio pasan a ALTA
+		if int(c.get_value("video", "version", 1)) >= 2:
+			calidad = int(c.get_value("video", "calidad", calidad))
 		pantalla_completa = bool(c.get_value("video", "pantalla_completa", false))
 		vol_efectos = float(c.get_value("audio", "efectos", 0.8))
 		vol_musica = float(c.get_value("audio", "musica", 0.5))
@@ -37,6 +39,7 @@ static func cargar_opciones() -> void:
 static func guardar_opciones() -> void:
 	var c := ConfigFile.new()
 	c.set_value("video", "calidad", calidad)
+	c.set_value("video", "version", 2)
 	c.set_value("video", "pantalla_completa", pantalla_completa)
 	c.set_value("audio", "efectos", vol_efectos)
 	c.set_value("audio", "musica", vol_musica)

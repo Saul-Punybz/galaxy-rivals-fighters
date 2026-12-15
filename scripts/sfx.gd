@@ -125,9 +125,10 @@ static func play(nombre: String) -> void:
 	p.stream = _stream(nombre)
 	p.volume_db = float(VOL.get(nombre, -12.0)) + linear_to_db(volumen_efectos)
 	p.pitch_scale = randf_range(0.94, 1.06)
-	tree.root.add_child(p)
-	p.play()
+	# si la raíz está armando sus hijos (arranque), se agrega diferido y suena al entrar
+	p.autoplay = true
 	p.finished.connect(p.queue_free)
+	tree.root.add_child.call_deferred(p)
 	_voces.append(p)
 
 
@@ -187,13 +188,16 @@ static func musica(semilla: int) -> void:
 		return
 	if _musica == null or not is_instance_valid(_musica):
 		_musica = AudioStreamPlayer.new()
-		tree.root.add_child(_musica)
+		tree.root.add_child.call_deferred(_musica)
 	if semilla < 0:
 		_musica.stop()
 		return
 	_musica.stream = pista(semilla)
 	_musica.volume_db = -14.0 + linear_to_db(maxf(volumen_musica, 0.001))
-	_musica.play()
+	if _musica.is_inside_tree():
+		_musica.play()
+	else:
+		_musica.autoplay = true
 
 
 static func ajustar_musica() -> void:

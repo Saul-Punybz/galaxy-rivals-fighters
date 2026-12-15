@@ -186,6 +186,7 @@ func _armar_vista() -> void:
 	tex_vista.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex_vista.stretch_mode = TextureRect.STRETCH_SCALE
 	tex_vista.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tex_vista.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(tex_vista)
 	hud = Hud.new()
 	hud.juego = self
@@ -195,9 +196,13 @@ func _armar_vista() -> void:
 	_maquetar()
 
 
+## Resolución de la vista 3D: el tamaño real en píxeles del campo en la ventana (nativa en ALTA,
+## ~0.8 en MEDIA, ~0.6 en BAJA). Sin ventana, el tamaño lógico.
 func _tam_vista() -> Vector2i:
-	var k: float = [0.62, 0.85, 1.1][calidad]
-	return Vector2i(int(GR.ANCHO * k), int(GR.ALTO * k))
+	var k: float = [0.6, 0.8, 1.0][calidad]
+	var r := rect_campo() if is_inside_tree() else Rect2(0, 0, GR.ANCHO, GR.ALTO)
+	var px := r.size * VistaNativa.escala_pixeles(self) * k
+	return Vector2i(maxi(64, int(px.x)), maxi(64, int(px.y)))
 
 
 ## El campo llena la ventana (mismo aspecto); si la ventana cambia de forma a mitad de partida
@@ -220,6 +225,8 @@ func _maquetar() -> void:
 	var r := rect_campo()
 	tex_vista.position = r.position
 	tex_vista.size = r.size
+	if vista != null:
+		vista.size = _tam_vista()
 	if hud != null:
 		hud.maquetar()
 

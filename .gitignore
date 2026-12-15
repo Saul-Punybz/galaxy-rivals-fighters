@@ -1,6 +1,6 @@
 .godot/
 *.import
-models/*.glb
+models/*
 capturas/
 .DS_Store
 build/
