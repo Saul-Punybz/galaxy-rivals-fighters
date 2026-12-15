@@ -8,7 +8,8 @@ extends Node
 ##   --nave=X / --raza=X            nave del jugador 1 (o la ligera de esa raza)
 ##   --naves=a,b,c                  naves de cada jugador · --jugadores=N
 ##   --dificultad=asistido|normal|duro · --nivel=1..12 · --hasta=N · --jefe · --final
-##   --invencible · --rapido · --sin-intro · --stats
+##   --invencible · --rapido · --sin-intro · --stats · --rango=0..4 (rango del arma al empezar)
+##   --quieto=X                     vitrinas: la nave fija en esa fracción del ancho
 ##   --captura=S1,S2,...            guarda PNG en capturas/ a esos segundos de juego y sale
 
 const VERSION := "prueba-1"
@@ -139,11 +140,12 @@ func _empezar_directo() -> void:
 		disps.append("pad:%d" % (i - 1))
 	cfg_partida = {"naves": naves, "disps": disps, "dificultad": String(args.get("dificultad", "normal")),
 		"nivel": int(args.get("nivel", 1)), "invencible": args.has("invencible"), "jefe": args.has("jefe"),
-		# para probar: rango inicial (--rango=N), mejora ESCUDO (--escudo=N), figuras ya tomadas
-		# (--figuras=arma,apoyo), juntar las que faltan en el segundo S (--completar=S) y golpes al
-		# jugador 1 en esos segundos (--golpes=S1,S2)
-		"rango": int(args.get("rango", 0)), "escudo_n": int(args.get("escudo", 0)), "figuras": String(args.get("figuras", "")),
+		# para probar: mejora ESCUDO (--escudo=N), figuras ya tomadas (--figuras=arma,apoyo), juntar
+		# las que faltan en el segundo S (--completar=S) y golpes al jugador 1 (--golpes=S1,S2)
+		"escudo_n": int(args.get("escudo", 0)), "figuras": String(args.get("figuras", "")),
 		"completar_t": float(args.get("completar", -1.0)), "golpes_t": String(args.get("golpes", ""))}
+	if args.has("rango"):
+		cfg_partida["rango"] = int(args["rango"])         # rango del arma de salida (0..4), para capturas
 	# vitrinas para revisar efectos de cerca (con --captura)
 	if args.has("vitrina-armas"):
 		cfg_partida["vitrina"] = "armas"
@@ -474,6 +476,10 @@ func _process(delta: float) -> void:
 		_t_juego += delta
 	elif juego == null:
 		_t_juego += delta
+	# --quieto=X (vitrinas): la nave se queda en esa fracción del ancho, para ver un rayo pegado
+	if args.has("quieto") and juego != null and is_instance_valid(juego):
+		for jq in juego.jugadores:
+			jq.pos.x = GR.ANCHO * float(args["quieto"])
 	# capturas
 	if not _capturas.is_empty() and _t_juego >= float(_capturas[0]):
 		_capturas.pop_front()

@@ -153,11 +153,24 @@ var _cd_inj := 0.0
 var _volea := 0
 var _carga := 0.0
 var _rayo_foco: Dictionary = {}
+var nubes: Array = []              # Osario rango 4: nubes corrosivas de los misiles {p, t, tic}
+var trenza: Array = []             # Osario rango 3+: tramos de los dos rayos trenzados (solo dibujo)
+## Osario: el rayo pegado a la misma unidad sube de etapa y al llegar al ciclo descarga y empieza otra vez
+var os_pegado := 0.0              # segundos pegado a la misma unidad
+var os_descargas := 0
+var _os_suelto := 0.0
+var _os_blanco = null             # Enemigo
+var _os_pz := -1                  # pieza (-1 = cuerpo)
+var _os_fase := 0.0
 var _rayo_furia: Dictionary = {}
 var _rayos_inj: Array = []
 var _sin_roce := 0.0
 var _furia_tick := 0.0
 var _vainas: Array = []
+var _savia: Array = []            # Brotes: rayos de savia sostenidos, uno por boca (savia_bocas)
+var _savia_ramas: Array = []      # rango 2+: ramas desde el blanco hacia otra unidad cercana
+var _savia_junta := 0.0           # 0 abiertos .. 1 juntos (foco)
+var _savia_flor := 0.0            # rango 4: segundos hasta el próximo estallido de espinas
 var aliados: Array = []           # Despojos levantados {pos, t, cd, nodo}
 var drones: Array = []            # Polen / Chispas {ang, cd, nodo}
 var bajas := 0                    # para levantar Despojos
@@ -487,7 +500,7 @@ func paso(dt: float, ent: Dictionary) -> void:
 		_soltar_carga()
 	if not disparando:
 		_carga = 0.0
-	if not (disparando and foco):
+	if not (disparando and (foco or nave == "osario")):
 		_quitar_rayo_foco()
 	if not (disparando and nave == "catedral" and rango >= 1):
 		_quitar_haces_rango()
@@ -495,6 +508,9 @@ func paso(dt: float, ent: Dictionary) -> void:
 		_haz_heraldo["vivo"] = false
 		_haz_heraldo = {}
 	_paso_trenza(dt)
+	if not disparando:
+		_quitar_savia()
+	_paso_estallidos()
 	if disparando and injerto != "":
 		_disparar_injerto(dt)
 	else:
@@ -506,11 +522,17 @@ func paso(dt: float, ent: Dictionary) -> void:
 
 func _apagar_rayos() -> void:
 	_quitar_rayo_foco()
+	_quitar_savia()
 	_quitar_rayos_injerto()
 	_quitar_haces_rango()
 	if not _haz_heraldo.is_empty():
 		_haz_heraldo["vivo"] = false
 		_haz_heraldo = {}
+	for tz in _trenza:
+		tz["r"]["vivo"] = false
+	_trenza.clear()
+	trenza.clear()
+	_serp = {}
 	if not _rayo_furia.is_empty():
 		_rayo_furia["vivo"] = false
 		_rayo_furia = {}
@@ -520,6 +542,10 @@ func _quitar_rayo_foco() -> void:
 	if not _rayo_foco.is_empty():
 		_rayo_foco["vivo"] = false
 		_rayo_foco = {}
+	_quitar_trenza()
+	os_pegado = 0.0
+	_os_blanco = null
+	_os_pz = -1
 
 
 func _quitar_haces_rango() -> void:
@@ -541,14 +567,14 @@ func _rayo_propio(o: Vector2, ang: float, ancho: float, dps: float, c: Color) ->
 	return r
 
 
-func _bala(p: Vector2, ang: float, v: float, forma: int, c: Color, radio: float, dano: float, perfora := 1) -> int:
+func _bala(p: Vector2, ang: float, v: float, forma: int, c: Color, radio: float, dano: float, perfora := 1, boca := true) -> int:
 	# naves grandes: las bocas se separan y los disparos engordan, pero translúcidos
 	var q := pos + (p - pos) * ESC
 	juego.balas.nivel_actual = float(mejoras["arma"])
 	# boca encendida un instante (una por boca)
 	var off := q - pos
-	var nueva := true
-	for b in _bocas:
+	var nueva := boca
+	for b in (_bocas if boca else []):
 		if (b["p"] as Vector2).distance_squared_to(off) < 16.0:
 			b["t"] = 0.07
 			nueva = false
@@ -646,62 +672,26 @@ func _disparar(dt: float) -> void:
 					_bala(pos + Vector2(lado * 3.0, -24), ARRIBA, 900.0, Balas.GRANO, c2, 4.6, (2.6 + 0.3 * P) * 0.09 / 0.14)
 				Sfx.play("tiro_imperio")
 		"carronero":
-			if _cd <= 0.0:
-				_cd = 0.13
-				var n := 2 + P
-				for k in n:
-					var desv := (k - (n - 1) * 0.5) * (0.22 if not foco else 0.035)
-					var i := _bala(pos + Vector2((k - (n - 1) * 0.5) * (6.0 if foco else 4.0), -14), ARRIBA + desv, 560.0 if not foco else 700.0,
-						Balas.GLOBO, Color(0.7, 0.32, 1.0, 0.8), 6.0, 2.4 if not foco else 2.0)
-					if i >= 0:
-						var p: Balas.Pool = juego.balas.jug
-						if foco:
-							p.comp[i] = Balas.SENO
-							p.a2[i] = 3.0
-							p.acc[i] = 3.0          # corrosión (dps por carga)
-						else:
-							p.comp[i] = Balas.BUSCA
-							p.a1[i] = 5.0
-							p.a2[i] = 9.0
-						p.a3[i] = k * 1.7
-				Sfx.play("tiro_marchitos")
+			_carronero()
 		"osario":
-			if foco:
-				var o4 := pos + Vector2(0, -26)
-				if _rayo_foco.is_empty():
-					_rayo_foco = _rayo_propio(o4, ARRIBA, 12.0 + 2.0 * P, 80.0 + 20.0 * P, Color(0.62, 0.26, 1.0))
-					_rayo_foco["corr"] = 4.0
-					Sfx.play("rayo")
-				_rayo_foco["o"] = o4
-			if _cd <= 0.0:
-				_cd = 0.05
-				var cono := deg_to_rad(70.0 if not foco else 26.0)
-				for k in 2 + int(P / 2):
-					var a := ARRIBA + randf_range(-cono * 0.5, cono * 0.5)
-					var i2 := _bala(pos + Vector2(0, -20), a, randf_range(330, 420), Balas.GLOBO, Color(0.55, 0.22, 0.95, 0.55), 10.0, 1.1 + 0.15 * P, 2)
-					if i2 >= 0:
-						juego.balas.jug.vida[i2] = 0.55 + 0.05 * P
-						juego.balas.jug.acc[i2] = 2.5
-				if randf() < 0.3:
-					juego.efectos.corrosion(pos + Vector2(randf_range(-30, 30), -60 - randf() * 60), 30.0)
-				Sfx.play("tiro_marchitos")
+			_osario(dt)
 		"semilla":
-			if foco:
-				var o5 := pos + Vector2(0, -16)
-				if _rayo_foco.is_empty():
-					_rayo_foco = _rayo_propio(o5, ARRIBA, 3.0, 40.0 + 14.0 * P, Color(1.0, 0.18, 0.15))
-				_rayo_foco["o"] = o5
+			# dos rayos de savia a los lados (con foco se juntan en uno ancho) y abanico de espinas
+			_paso_savia(dt)
 			if _cd <= 0.0:
 				_cd = 0.075
 				_volea += 1
-				var n2 := 3 + 2 * P
+				var n2 := 3 + 2 * int((P + 1) / 2)          # 5, 5, 7, 7, 9: menos espinas y más grandes
 				var ab := deg_to_rad(64.0 if not foco else 7.0)
+				var d_esp := ESPINA_SEMILLA * (3.0 + 2.0 * P) / n2 * k_rango()
 				for k in n2:
 					var a2 := ARRIBA + (0.0 if n2 == 1 else lerpf(-ab * 0.5, ab * 0.5, float(k) / (n2 - 1)))
-					var c3 := Color(1.0, 0.25, 0.2, 0.42) if (k + _volea) % 3 != 0 else Color(1.0, 0.42, 0.65, 0.42)
-					_bala(pos + Vector2(0, -12), a2 + randf_range(-0.02, 0.02), 980.0, Balas.ESPINA, c3, 3.2, 1.25)
+					var c3 := Color(1.0, 0.25, 0.2, 0.5) if (k + _volea) % 3 != 0 else Color(1.0, 0.42, 0.65, 0.5)
+					_bala(pos + Vector2(0, -12), a2 + randf_range(-0.02, 0.02), 980.0, Balas.ESPINA, c3, 4.0, d_esp)
 				Sfx.play("tiro_brotes")
 		"tronco":
+			# tres rayos gruesos desde el casco (con foco convergen en un punto), espinas y vainas
+			_paso_savia(dt)
 			if _cd <= 0.0:
 				_cd = 0.16
 				var puntos_casco := [Vector2(-22, -4), Vector2(0, -26), Vector2(22, -4)]
@@ -710,16 +700,392 @@ func _disparar(dt: float) -> void:
 					var o6: Vector2 = pos + pc
 					var a3: float = ARRIBA + (pc.x * 0.008) if not foco else (foco_p - o6).angle()
 					for k in 3:
-						_bala(o6 + Vector2.from_angle(a3) * k * 14.0, a3, 900.0, Balas.ESPINA, Color(1.0, 0.22, 0.18, 0.7), 3.4, 1.4 + 0.25 * P)
-					if _volea % 2 == 0:
-						var r2: Dictionary = juego.rayos.nuevo(o6, a3, 700.0 if not foco else o6.distance_to(foco_p) + 200.0, 3.0, Color(1.0, 0.2, 0.2), 0.0, 0.08, false)
-						r2["dps"] = (2.0 + 0.6 * P) / 0.08
-						r2["dueno"] = idx
+						_bala(o6 + Vector2.from_angle(a3) * k * 14.0, a3, 900.0, Balas.ESPINA, Color(1.0, 0.22, 0.18, 0.75), 4.0, ESPINA_TRONCO * (1.4 + 0.25 * P) * k_rango())
 				_volea += 1
 				Sfx.play("tiro_brotes")
 			if _cd3 <= 0.0:
 				_cd3 = maxf(0.6, 1.3 - 0.12 * P)
 				_vainas.append({"pos": pos + Vector2(0, -20), "vel": Vector2(randf_range(-40, 40), -380), "t": 0.0})
+
+
+# ================================================================ Marchitos
+
+const VIOLETA := Color(0.62, 0.26, 1.0)
+const LILA := Color(0.8, 0.55, 1.0)
+const HUESO_C := Color(0.92, 0.86, 0.72)
+const GAS_OSCURO := Color(0.16, 0.06, 0.24)
+const OS_CICLO := 2.2             # s pegado a la misma unidad hasta la descarga
+const OS_CICLO_FOCO := 1.8        # con Shift carga algo más rápido
+const OS_ETAPA_K := [1.0, 1.55, 2.2, 3.0]   # daño por etapa (×dps base)
+const OS_DESCARGA := 3.0          # golpe de la descarga (×dps base)
+const OS_SUELTA := 0.25           # s sin tocarla antes de reiniciar
+
+
+## dps base del rayo de Osario (etapa 0). Sube con ARMA y con el rango; el rango 3 trenza otro rayo.
+func os_dps_base() -> float:
+	return (34.0 + 7.0 * potencia) * (1.0 + 0.1 * rango + (0.2 if rango >= 3 else 0.0))
+
+
+func os_ciclo() -> float:
+	return OS_CICLO_FOCO if foco else OS_CICLO
+
+
+func os_etapa() -> int:
+	return mini(3, int(os_pegado / os_ciclo() * 4.0))
+
+
+## Golpe de la descarga sobre la unidad pegada.
+func os_golpe_descarga() -> float:
+	return os_dps_base() * OS_DESCARGA
+
+
+func _osario(dt: float) -> void:
+	var o := pos + Vector2(0, -36) * ESC * 0.55            # delante del cráneo de la proa
+	if _rayo_foco.is_empty() or not _rayo_foco["vivo"]:
+		_rayo_foco = _rayo_propio(o, ARRIBA, 6.0, os_dps_base(), VIOLETA)
+		_rayo_foco["estilo"] = "marchito"
+		_rayo_foco["primero"] = true
+		_rayo_foco["corr"] = 2.0
+		Sfx.play("rayo")
+	# lo que tocó en el paso anterior (lo deja Juego._rayo_primero)
+	var b = _rayo_foco.get("blanco", null)
+	var bpz := int(_rayo_foco.get("blanco_pz", -1))
+	var vale: bool = b != null and not b.muerto and b.muriendo < 0.0
+	if vale and b == _os_blanco and bpz == _os_pz:
+		os_pegado += dt
+		_os_suelto = 0.0
+	elif vale:
+		_os_blanco = b                   # otra unidad: empieza de cero
+		_os_pz = bpz
+		os_pegado = 0.0
+		_os_suelto = 0.0
+	else:
+		_os_suelto += dt
+		if _os_suelto > OS_SUELTA or (_os_blanco != null and (_os_blanco.muerto or _os_blanco.muriendo >= 0.0)):
+			os_pegado = 0.0
+			_os_blanco = null
+			_os_pz = -1
+	if os_pegado >= os_ciclo() and _os_blanco != null:
+		_descarga_osario(_os_blanco, _rayo_foco.get("blanco_p", _os_blanco.pos))
+		os_pegado = 0.0
+	var et := os_etapa()
+	var ke := float(et) / 3.0
+	var w := (4.5 if foco else 6.0) * (1.0 + 0.35 * et) + 0.6 * rango
+	_rayo_foco["ancho"] = w * ESC_BALA * 1.1
+	_rayo_foco["dps"] = os_dps_base() * float(OS_ETAPA_K[et])
+	_rayo_foco["carga"] = ke
+	_rayo_foco["color"] = VIOLETA.lerp(LILA, ke * 0.45)
+	_rayo_foco["o"] = o
+	_rayo_foco["ang"] = ARRIBA
+	# rango 3+: dos rayos, uno por costado del cráneo, que se trenzan con cruces amplios hasta el
+	# blanco o el borde. En rango 3 el rayo del daño va oculto dentro de la trenza; en rango 4 se ve
+	# como un tercer haz central grueso y suelta gas a los lados.
+	_rayo_foco["oculto"] = rango == 3
+	if rango >= 3:
+		_os_fase += dt * (5.0 + 4.0 * ke)
+		var d := o.y + 40.0
+		if _rayo_foco.has("golpe_t") and juego.rayos.reloj - float(_rayo_foco["golpe_t"]) < 0.06:
+			d = float(_rayo_foco["golpe_d"]) + 6.0
+		_trenzar(o, d, w, ke)
+		if rango >= 4:
+			_rayo_foco["ancho"] = w * ESC_BALA * 1.35
+			if juego.dibujar and randf() < 0.55:
+				var lado := -1.0 if randf() < 0.5 else 1.0
+				var q := o + Vector2(lado * (w * ESC_BALA * 1.3 + 6.0), -randf_range(60.0, d))
+				juego.efectos.gas(q, randf_range(26, 40), Color(0.24, 0.09, 0.36), VIOLETA, 0.2, randf_range(0.5, 0.8),
+					Vector2(lado * randf_range(40, 90), randf_range(-20, 10)), 0.5, 1.5, 0.4)
+	else:
+		_quitar_trenza()
+	# la unidad se va corroyendo: gas oscuro y escamas de hueso que se desprenden, más con cada etapa
+	if _os_blanco != null and juego.dibujar and os_pegado > 0.0:
+		var pc: Vector2 = _rayo_foco.get("blanco_p", _os_blanco.pos)
+		var rr: float = _os_blanco.r if _os_pz < 0 else float(_os_blanco.piezas[_os_pz]["r"])
+		if randf() < 0.08 + 0.1 * et:
+			juego.efectos.corrosion(pc + Vector2(randf_range(-rr, rr), randf_range(-rr, rr) * 0.5) * 0.6, rr * (0.6 + 0.25 * et))
+		if et >= 1 and juego.particulas != null and randf() < 0.1 * et:
+			juego.particulas.chispa(pc + Vector2(randf_range(-rr, rr) * 0.5, 0), Vector2(randf_range(-90, 90), randf_range(30, 140)), 7.0 + 2.0 * et, HUESO_C * 0.7, 0.4)
+	_misiles_osario()
+
+
+const TRENZA_TRAMOS := 30
+
+
+func _quitar_trenza() -> void:
+	for r in trenza:
+		r["vivo"] = false
+	trenza.clear()
+
+
+## Dos hebras de tramos cortos (estilo marchito sin puntas) que nacen a los costados del cráneo y
+## se cruzan en ondas que avanzan.
+func _trenzar(o: Vector2, d: float, w: float, ke: float) -> void:
+	if trenza.size() != 2 * TRENZA_TRAMOS or trenza.any(func(r) -> bool: return not r["vivo"]):
+		_quitar_trenza()
+		for k in 2 * TRENZA_TRAMOS:
+			var r: Dictionary = juego.rayos.nuevo(o, ARRIBA, 10.0, 6.0, VIOLETA, 0.0, -1.0, false)
+			r["estilo"] = "marchito"
+			r["tramo"] = true
+			r["dueno"] = idx
+			trenza.append(r)
+	var amp := 34.0 + 8.0 * ke
+	var onda := 230.0
+	var paso_s := d / TRENZA_TRAMOS
+	for h in 2:
+		var signo := 1.0 if h == 0 else -1.0
+		var ant := _punto_trenza(o, 0.0, signo, amp, onda)
+		for i in TRENZA_TRAMOS:
+			var s1 := paso_s * (i + 1)
+			var sig := _punto_trenza(o, s1, signo, amp, onda)
+			var r: Dictionary = trenza[h * TRENZA_TRAMOS + i]
+			r["o"] = ant
+			r["ang"] = (sig - ant).angle()
+			r["largo"] = ant.distance_to(sig) + 3.0
+			r["ancho"] = w * ESC_BALA * 0.62
+			r["carga"] = ke
+			r["color"] = VIOLETA if h == 0 else VIOLETA.lerp(HUESO_C, 0.3 + 0.15 * ke)
+			r["sem"] = paso_s * i / 60.0 / 31.0          # el ruido sigue de un tramo al otro
+			ant = sig
+
+
+func _punto_trenza(o: Vector2, s: float, signo: float, amp: float, onda: float) -> Vector2:
+	var fase := (TAU * s / onda - _os_fase) * clampf(s / 90.0, 0.0, 1.0)
+	return o + Vector2(signo * amp * cos(fase), -s)
+
+
+## Misiles de hueso: en pares desde los costados, salen con peso, buscan con giro suave y revientan
+## en corrosión. Rango 1+: dos pares.
+func _misiles_osario() -> void:
+	if _cd > 0.0:
+		return
+	var P := potencia
+	_cd = maxf(0.4, 0.62 - 0.045 * P)
+	var pares := 2 if rango >= 1 else 1
+	var dano := (6.0 + 1.3 * P) * (1.0 + 0.1 * rango)
+	for k in pares:
+		for lado in [-1.0, 1.0]:
+			var off := Vector2(lado * (24.0 + 9.0 * k), 2.0 + 5.0 * k)
+			var a: float = ARRIBA + lado * (0.6 + 0.3 * k)
+			var i := _bala(pos + off, a, 220.0 - 30.0 * k, Balas.HUESO, Color(0.6, 0.27, 1.0, 0.9), 10.0 if rango >= 4 else 7.5, dano, 1, false)
+			if i >= 0:
+				var p: Balas.Pool = juego.balas.jug
+				p.comp[i] = Balas.BUSCA
+				p.a1[i] = 2.2
+				p.a2[i] = 0.0
+				p.vida[i] = 3.2
+				p.acc[i] = 1.5
+				p.est[i] = 3 if rango >= 4 else 1
+	Sfx.play("tiro_marchitos")
+
+
+## Descarga del ciclo de Osario: golpe fuerte a la unidad pegada. Rango 2+: salta a 2 cercanas.
+## Rango 4: abre una grieta que corroe todo alrededor.
+func _descarga_osario(e, p: Vector2) -> void:
+	os_descargas += 1
+	var golpe: float = os_golpe_descarga() * float(juego.fuerza)
+	e.recibir(golpe * (juego._k_jefe(idx) if e.jefe else 1.0), p, idx, 0.0)
+	e.corroer(2, os_dps_base() * 0.1, idx)
+	_vfx_descarga(p, 1.0)
+	juego.sacudir(2.0 + 0.5 * rango)
+	Sfx.play("boom")
+	if rango >= 2:
+		var fuera: Array = [e]
+		for k in 2:
+			var c: Dictionary = juego.enemigo_cercano_excepto(p, 300.0, fuera)
+			if c.is_empty():
+				break
+			var e2 = c["obj"]
+			fuera.append(e2)
+			e2.recibir(golpe * 0.5 * (juego._k_jefe(idx) if e2.jefe else 1.0), e2.pos, idx, 0.0)
+			e2.corroer(1, os_dps_base() * 0.1, idx)
+			var r: Dictionary = juego.rayos.nuevo(p, (e2.pos - p).angle(), p.distance_to(e2.pos), 15.0, VIOLETA, 0.0, 0.28, false)
+			r["estilo"] = "marchito"
+			r["carga"] = 0.8
+			_vfx_descarga(e2.pos, 0.55)
+	if rango >= 4:
+		for e3 in juego.enemigos:
+			if e3.muerto or e3.muriendo >= 0.0 or not e3.toca(p, 210.0):
+				continue
+			e3.recibir(golpe * 0.35 * (juego._k_jefe(idx) if e3.jefe else 1.0), e3.pos, idx, 0.0)
+			e3.corroer(3, os_dps_base() * 0.2, idx)
+		_vfx_grieta(p)
+
+
+## Golpe de la descarga: gas corrosivo que se abre en bocanadas irregulares y astillas de hueso.
+func _vfx_descarga(p: Vector2, k: float) -> void:
+	if not juego.dibujar:
+		return
+	for i in int(3 * k) + 1:
+		var off := Vector2.from_angle(randf() * TAU) * randf() * 24.0 * k
+		juego.efectos.gas(p + off, randf_range(55, 85) * k, GAS_OSCURO, VIOLETA, 0.45, randf_range(0.7, 1.1), off * 2.0 + Vector2(0, -20), 0.6, 1.6, 0.6)
+	for i in int(5 * k):
+		var a := randf() * TAU
+		juego.efectos.gas(p + Vector2.from_angle(a) * randf() * 20.0, randf_range(30, 46) * k, Color(0.3, 0.12, 0.46), VIOLETA, 0.2, randf_range(0.5, 0.8),
+			Vector2.from_angle(a) * randf_range(80, 220) * k, 0.7, 1.4, 0.55)
+	if juego.particulas != null:
+		for i in int(7 * k):
+			juego.particulas.chispa(p, Vector2.from_angle(randf() * TAU) * randf_range(200, 420), randf_range(9, 16), HUESO_C * 0.75, randf_range(0.25, 0.45))
+
+
+## Grieta del rango 4: brazos quebrados que se ramifican desde el golpe. Cada tramo es una fisura de
+## gas violeta (rayo marchito corto que se adelgaza) con humo oscuro encima.
+func _vfx_grieta(p: Vector2) -> void:
+	var brazos := 4
+	var a0 := randf() * TAU
+	for bz in brazos:
+		_rama_grieta(p, a0 + TAU * bz / brazos + randf_range(-0.4, 0.4), 7, 34.0, 11.0, true)
+
+
+func _rama_grieta(p: Vector2, a: float, tramos: int, largo: float, ancho: float, ramifica: bool) -> void:
+	var q := p
+	for s in tramos:
+		a += randf_range(-0.55, 0.55)
+		var l := largo * randf_range(0.8, 1.2)
+		var w := ancho * (1.0 - float(s) / tramos * 0.6)
+		var r: Dictionary = juego.rayos.nuevo(q, a, l + 2.0, w, VIOLETA, 0.0, 0.7 + 0.05 * (tramos - s), false)
+		r["estilo"] = "marchito"
+		r["tramo"] = true
+		r["carga"] = 0.6
+		if juego.dibujar and s % 2 == 0:
+			juego.efectos.gas(q, randf_range(30, 44), GAS_OSCURO, VIOLETA, 0.4, randf_range(0.9, 1.3), Vector2(0, -8), 0.5, 0.9, 0.5)
+		q += Vector2.from_angle(a) * l
+		if ramifica and s >= 2 and s < tramos - 1 and randf() < 0.45:
+			_rama_grieta(q, a + (0.9 if randf() < 0.5 else -0.9), 3, largo * 0.8, w * 0.7, false)
+
+
+## Carroñero: serpientes. Cada serpiente es una fila de vértebras que siguen la misma onda (cabeza
+## grande, cola fina), así se lee como un cuerpo con dirección. El rango cambia la silueta:
+## 0 una · 1 dos que se cruzan · 2 tres, la central más gruesa · 3 más colmillos que buscan ·
+## 4 la central es una serpiente grande de hueso que atraviesa y deja corrosión.
+const SERP_PASO := 0.03           # s entre vértebras
+## daño por vértebra según el rango: reparte para que cada rango pegue más que el anterior sin que el
+## rango 4 (que atraviesa) se dispare
+const SERP_DANO := [1.36, 0.94, 0.79, 0.85, 0.36]
+var _serp: Dictionary = {}        # serpiente que está saliendo {k, n, ang, t}
+var serpientes := 0
+
+
+func _hebras_carronero() -> Array:
+	match rango:
+		0: return [{"amp": 24.0, "fase": 0.0, "rk": 1.0}]
+		1: return [{"amp": 28.0, "fase": 0.0, "rk": 1.0}, {"amp": 28.0, "fase": PI, "rk": 1.0}]
+		2, 3: return [{"amp": 30.0, "fase": 0.0, "rk": 0.9}, {"amp": 30.0, "fase": PI, "rk": 0.9}, {"amp": 9.0, "fase": PI * 0.5, "rk": 1.45}]
+		_: return [{"amp": 32.0, "fase": 0.0, "rk": 0.9}, {"amp": 32.0, "fase": PI, "rk": 0.9},
+			{"amp": 14.0, "fase": PI * 0.5, "rk": 1.95, "hueso": true}]
+
+
+func _carronero() -> void:
+	var P := potencia
+	if _serp.is_empty():
+		if _cd > 0.0:
+			return
+		var n := int((6 + P) * 1.5)
+		_cd = n * SERP_PASO + 0.11
+		var ang := ARRIBA
+		if not foco:
+			var bl: Vector2 = juego.enemigo_cercano(pos, 650.0)
+			if bl.x != INF and bl.y < pos.y - 60.0:
+				ang = clampf((bl - pos).angle(), ARRIBA - 0.3, ARRIBA + 0.3)
+		_serp = {"k": 0, "n": n, "ang": ang, "t": 0.0}
+		serpientes += 1
+		Sfx.play("tiro_marchitos")
+		# rango 3+: un par de colmillos de hueso que buscan, cada dos serpientes
+		if rango >= 3 and serpientes % 2 == 0:
+			for lado in [-1.0, 1.0]:
+				var j := _bala(pos + Vector2(lado * 12.0, -2), ARRIBA + lado * 0.7, 260.0, Balas.HUESO, Color(0.66, 0.3, 1.0, 0.85), 4.5, (5.0 + P) * (1.0 + 0.1 * rango), 1, false)
+				if j >= 0:
+					var q: Balas.Pool = juego.balas.jug
+					q.comp[j] = Balas.BUSCA
+					q.a1[j] = 3.0
+					q.vida[j] = 3.0
+					q.acc[j] = 1.5
+					q.est[j] = 1
+	_serp["t"] = float(_serp["t"]) - GR.PASO
+	if float(_serp["t"]) > 0.0:
+		return
+	_serp["t"] = SERP_PASO
+	var k := int(_serp["k"])
+	var n2 := int(_serp["n"])
+	var u := float(k) / float(maxi(1, n2 - 1))       # 0 cabeza .. 1 cola
+	var ang2: float = _serp["ang"]
+	var kr: float = SERP_DANO[rango] * (1.0 + 0.15 * (P - 1))
+	for h in _hebras_carronero():
+		var hueso: bool = h.get("hueso", false)
+		var rk: float = h["rk"]
+		var rad := 5.2 * rk * lerpf(1.3, 0.6, u)
+		var forma := Balas.HUESO if hueso and k == 0 else Balas.VERTEBRA
+		var c := Color(0.62, 0.28, 1.0, 0.6) if not hueso else Color(0.58, 0.3, 0.92, 0.48)
+		var dano := 2.3 / 1.5 * rk * kr * (1.25 if hueso else 1.0)
+		var i := _bala(pos + Vector2(0, -16), ang2, 720.0 if foco else 620.0, forma, c, rad, dano, 3 if hueso else 1, k == 0)
+		if i >= 0:
+			var p: Balas.Pool = juego.balas.jug
+			p.comp[i] = Balas.SENO
+			p.a2[i] = float(h["amp"]) * (0.6 if foco else 1.0)
+			p.a3[i] = float(h["fase"])
+			p.acc[i] = (3.0 if hueso else (2.0 if foco else 1.0)) * (2.0 if rango >= 2 else 1.0)   # corrosión
+			if hueso:
+				p.est[i] = 2
+	_serp["k"] = k + 1
+	if k + 1 >= n2:
+		_serp = {}
+
+
+## Impactos que revientan (misiles de hueso, balas del Carroñero en rango 4) y estela de gas de los
+## misiles propios.
+func _paso_estallidos() -> void:
+	if raza != "marchitos":
+		return
+	var b: Balas = juego.balas
+	for x in b.estallidos:
+		if int(x[1]) != idx:
+			continue
+		var q: Vector2 = x[0]
+		var tipo := int(x[2])
+		var grande := tipo == 1 or tipo == 3
+		var radio := 54.0 if grande else 34.0
+		if tipo == 3:
+			radio = 70.0
+			nubes.append({"p": q, "t": 1.1, "tic": 0.0})
+			if juego.dibujar:
+				for k in 5:
+					var off := Vector2.from_angle(randf() * TAU) * randf() * 34.0
+					juego.efectos.gas(q + off, randf_range(50, 75), Color(0.22, 0.08, 0.34), VIOLETA, 0.3, randf_range(1.0, 1.3), off * 0.8, 0.5, 1.3, 0.5)
+		for e in juego.enemigos:
+			if not e.muerto and e.muriendo < 0.0 and e.toca(q, radio):
+				e.corroer(1, (4.0 + potencia) if grande else 3.0, idx)
+		if juego.dibujar:
+			if grande or randf() < 0.35:
+				juego.efectos.corrosion(q, radio)
+			if grande and juego.particulas != null:
+				for k in 2:
+					var a := randf() * TAU
+					juego.efectos.gas(q, randf_range(24, 34), Color(0.3, 0.12, 0.46), VIOLETA, 0.2, 0.5, Vector2.from_angle(a) * randf_range(60, 140), 0.7, 1.3, 0.5)
+				for k in 3:
+					juego.particulas.chispa(q, Vector2.from_angle(randf() * TAU) * randf_range(160, 320), 8.0, HUESO_C * 0.7, 0.3)
+	b.estallidos = b.estallidos.filter(func(x) -> bool: return int(x[1]) != idx)
+	# nubes corrosivas de los misiles del rango 4 (~1 s): corroen lo que pasa por dentro
+	var ni := 0
+	while ni < nubes.size():
+		var nb: Dictionary = nubes[ni]
+		nb["t"] = float(nb["t"]) - GR.PASO
+		nb["tic"] = float(nb["tic"]) - GR.PASO
+		if float(nb["tic"]) <= 0.0:
+			nb["tic"] = 0.25
+			for e in juego.enemigos:
+				if not e.muerto and e.muriendo < 0.0 and e.toca(nb["p"], 70.0):
+					e.corroer(1, 3.0 + potencia, idx)
+		if float(nb["t"]) <= 0.0:
+			nubes.remove_at(ni)
+		else:
+			ni += 1
+	if not juego.dibujar:
+		return
+	var p := b.jug
+	for i in p.n:
+		# estela de gas (humo mate, no luz): nace detrás de la cola y lejos de la nave
+		if p.forma[i] == Balas.HUESO and p.due[i] == idx and p.edad[i] > 0.15 and randf() < 0.3:
+			var dir := p.vel[i].normalized()
+			juego.efectos.gas(p.pos[i] - dir * p.rad[i] * 5.0 + Vector2(randf_range(-4, 4), randf_range(-4, 4)), p.rad[i] * randf_range(2.2, 3.0),
+				Color(0.2, 0.08, 0.3), VIOLETA, 0.25, randf_range(0.45, 0.7), -dir * 25.0, 0.3, 1.5, 0.4)
 
 
 func _soltar_carga() -> void:
@@ -964,14 +1330,198 @@ func _paso_vainas(dt: float) -> void:
 		v["t"] = float(v["t"]) + dt
 		v["pos"] = (v["pos"] as Vector2) + (v["vel"] as Vector2) * dt
 		if float(v["t"]) > 0.42:
+			# abanico hacia arriba: ninguna espina propia baja, que abajo se confunde con fuego enemigo
 			for k in 10:
-				_bala(v["pos"], TAU * k / 10.0 + randf() * 0.2, 520.0, Balas.ESPINA, Color(1.0, 0.4, 0.6, 0.7), 3.4, 2.2)
+				_bala(v["pos"], ARRIBA + deg_to_rad(lerpf(-100.0, 100.0, k / 9.0)) + randf_range(-0.05, 0.05), 520.0, Balas.ESPINA, Color(1.0, 0.4, 0.6, 0.75), 4.0, 2.2)
 			juego.efectos.luz(v["pos"], 26.0, Color(1.0, 0.4, 0.55), 0.18, 0.8)
 			_vainas.remove_at(i)
 			continue
 		if randf() < 0.5:
 			juego.efectos.luz(v["pos"], 10.0, Color(1.0, 0.35, 0.5), 0.12, 0.7)
 		i += 1
+
+
+# ---------------------------------------------------------------- Brotes: rayos de savia
+
+const SAVIA_ROJO := Color(1.0, 0.16, 0.12)
+const ESPINA_SEMILLA := 0.95      # daño de una volea de Semilla = esto × (3 + 2·potencia), repartido
+const ESPINA_TRONCO := 0.93
+
+
+## Cada rango pega más fuerte (rayos y espinas de los Brotes)
+func k_rango() -> float:
+	return 1.0 + 0.12 * rango
+
+
+## Bocas de los rayos de savia de la nave según ARMA, rango y foco:
+## [{o (desde pos), ang, ancho (px de choque; se dibuja 2,2×), dps, pulso, pulso_v, fil}].
+## Semilla: 2 a los lados (con foco se juntan en uno) · Gran Tronco: 3 desde el casco (con foco
+## convergen en un punto). Rango 1: un par más · rango 3: más anchos y trenzados (raíces).
+func savia_bocas() -> Array:
+	var out: Array = []
+	var P := float(potencia)
+	var kr := k_rango()
+	var kw := 1.3 if rango >= 3 else 1.0
+	var fil := 4 if rango >= 3 else (2 if nave == "semilla" else 3)
+	var k := _savia_junta
+	if nave == "semilla":
+		var d_abierto := (3.5 + 2.5 * (P - 1.0)) * kr
+		var d_foco := (41.0 + 11.75 * (P - 1.0)) * kr
+		# primero las bocas que no se juntan: al juntarse en foco solo sobra la última
+		if rango >= 1:
+			for lado in [-1.0, 1.0]:
+				out.append({"o": Vector2(lado * lerpf(50.0, 18.0, k), 2.0), "ang": ARRIBA + lado * lerpf(0.13, 0.0, k),
+					"ancho": 12.0 * kw, "dps": d_abierto * 0.6, "pulso": 0.12, "pulso_v": 11.0, "fil": 2})
+		if k >= 0.999:
+			out.append({"o": Vector2(0, -16), "ang": ARRIBA, "ancho": 26.0 * kw, "dps": d_foco * 2.0, "pulso": 0.1, "pulso_v": 9.0, "fil": fil + 1})
+		else:
+			for lado in [-1.0, 1.0]:
+				out.append({"o": Vector2(lado * lerpf(30.0, 0.0, k), lerpf(-6.0, -16.0, k)), "ang": ARRIBA + lado * lerpf(0.05, 0.0, k),
+					"ancho": lerpf(20.0, 26.0, k) * kw, "dps": lerpf(d_abierto, d_foco, k), "pulso": 0.1, "pulso_v": 9.0, "fil": fil})
+	elif nave == "tronco":
+		var fp := Vector2(0, -240)
+		var pts := [Vector2(-26, -10), Vector2(0, -44), Vector2(26, -10)]
+		if rango >= 1:
+			pts.append(Vector2(-44, 6))
+			pts.append(Vector2(44, 6))
+		for i in pts.size():
+			var pc: Vector2 = pts[i]
+			var abierto := ARRIBA + signf(pc.x) * (0.1 if absf(pc.x) < 30.0 else 0.2)
+			var centro := pc.x == 0.0
+			var exterior := i >= 3
+			var d := (5.5 + 1.0 * (P - 1.0)) if centro else (4.5 + 0.9 * (P - 1.0))
+			if exterior:
+				d *= 0.7
+			out.append({"o": pc, "ang": lerp_angle(abierto, (fp - pc).angle(), k),
+				"ancho": (16.0 if centro else (14.0 if not exterior else 10.0)) * kw, "dps": d * kr,
+				"pulso": 0.2, "pulso_v": 5.0 + i * 0.7, "fil": fil})
+	return out
+
+
+func _paso_savia(dt: float) -> void:
+	_savia_junta = move_toward(_savia_junta, 1.0 if foco else 0.0, dt * 7.0)
+	var bocas := savia_bocas()
+	while _savia.size() > bocas.size():
+		var sobra: Dictionary = _savia.pop_back()
+		sobra["vivo"] = false
+	for i in bocas.size():
+		var b: Dictionary = bocas[i]
+		var o: Vector2 = pos + (b["o"] as Vector2)
+		if i >= _savia.size() or not _savia[i]["vivo"]:
+			var nuevo: Dictionary = juego.rayos.nuevo(o, b["ang"], 1000.0, b["ancho"], SAVIA_ROJO, 0.0, -1.0, false)
+			nuevo["estilo"] = "savia"
+			nuevo["dueno"] = idx
+			if i >= _savia.size():
+				_savia.append(nuevo)
+			else:
+				_savia[i] = nuevo
+		var r: Dictionary = _savia[i]
+		r["o"] = o
+		r["ang"] = b["ang"]
+		r["ancho"] = b["ancho"]
+		r["dps"] = b["dps"]
+		r["pulso"] = b["pulso"]
+		r["pulso_v"] = b["pulso_v"]
+		r["fil"] = b["fil"]
+		r["rango"] = rango
+	_paso_ramas()
+	_paso_flor(dt)
+
+
+## ¿Este rayo está pegando ahora? Devuelve el punto de contacto o Vector2.INF.
+func _savia_pega(r: Dictionary) -> Vector2:
+	if r.has("golpe_t") and juego.rayos.reloj - float(r["golpe_t"]) < 0.06:
+		return (r["o"] as Vector2) + Vector2.from_angle(r["ang"]) * float(r["golpe_d"])
+	return Vector2.INF
+
+
+## Rango 2+: cada rayo que pega se ramifica hacia la unidad más cercana al punto de contacto.
+func _paso_ramas() -> void:
+	var quiere: Array = []
+	if rango >= 2:
+		for r in _savia:
+			var hit := _savia_pega(r)
+			if hit.x == INF:
+				continue
+			var mejor: Vector2 = Vector2.INF
+			var bd := 300.0 * 300.0
+			for e in juego.enemigos:
+				if e.muerto or e.muriendo >= 0.0 or e.pos.y < -20.0 or (e.jefe and e.invul > 50.0):
+					continue
+				if Rayos.distancia(r, e.pos) < e.r + float(r["ancho"]):
+					continue
+				var d2: float = hit.distance_squared_to(e.pos)
+				if d2 < bd:
+					bd = d2
+					mejor = e.pos
+			if mejor.x != INF:
+				quiere.append([hit, mejor, r])
+	while _savia_ramas.size() > quiere.size():
+		var sobra: Dictionary = _savia_ramas.pop_back()
+		sobra["vivo"] = false
+	for i in quiere.size():
+		var hit: Vector2 = quiere[i][0]
+		var dst: Vector2 = quiere[i][1]
+		var padre: Dictionary = quiere[i][2]
+		if i >= _savia_ramas.size() or not _savia_ramas[i]["vivo"]:
+			var nuevo: Dictionary = juego.rayos.nuevo(hit, (dst - hit).angle(), hit.distance_to(dst), 6.0, SAVIA_ROJO, 0.0, -1.0, false)
+			nuevo["estilo"] = "savia"
+			nuevo["dueno"] = idx
+			if i >= _savia_ramas.size():
+				_savia_ramas.append(nuevo)
+			else:
+				_savia_ramas[i] = nuevo
+		var rr: Dictionary = _savia_ramas[i]
+		rr["o"] = hit
+		rr["ang"] = (dst - hit).angle()
+		rr["largo"] = hit.distance_to(dst) + 10.0
+		rr["ancho"] = float(padre["ancho"]) * 0.6
+		rr["dps"] = float(padre["dps"]) * 0.35
+		rr["pulso"] = 0.25
+		rr["pulso_v"] = 13.0
+		rr["fil"] = 2
+		rr["rango"] = rango
+
+
+## Rango 4: cada pocos segundos el punto de contacto florece en un estallido de espinas.
+func _paso_flor(dt: float) -> void:
+	_savia_flor = maxf(0.0, _savia_flor - dt)
+	if rango < 4 or _savia_flor > 0.0:
+		return
+	var hit := Vector2.INF
+	for r in _savia:
+		var h := _savia_pega(r)
+		if h.x != INF and (hit.x == INF or h.y > hit.y):
+			hit = h
+	if hit.x == INF:
+		return
+	_savia_flor = 2.4 if nave == "semilla" else 2.8
+	var n := 12 if nave == "semilla" else 16
+	var desde := pos + (hit - pos) / ESC                   # _bala vuelve a escalar desde pos
+	for k in n:
+		var c := Color(1.0, 0.36, 0.55, 0.9) if k % 2 == 0 else Color(1.0, 0.2, 0.18, 0.9)
+		var bi := _bala(desde, TAU * (k + 0.5) / n + randf_range(-0.06, 0.06), 430.0, Balas.ESPINA, c, 6.0, 3.0)
+		if bi >= 0:
+			juego.balas.jug.vida[bi] = 0.5     # se apaga cerca de la flor: no llega abajo como una bala enemiga
+	if juego.dibujar:
+		# flor de gas: pétalos rojos y rosados que se abren desde el punto de contacto (por debajo)
+		juego.efectos.gas(hit, 90.0, Color(0.7, 0.06, 0.12), Color(1.0, 0.4, 0.55), 0.25, 0.6, Vector2(0, -20), -2.0, 2.4, 0.45)
+		if juego.particulas != null:
+			for k in 8:
+				var dir := Vector2.from_angle(TAU * k / 8.0 + randf_range(-0.2, 0.2))
+				juego.particulas.gas(hit + dir * 34.0, randf_range(36, 52), Color(1.0, 0.18 if k % 2 == 0 else 0.4, 0.32, 0.42),
+					randf_range(0.45, 0.7), dir * randf_range(110, 170), -2.0, 1.6)
+	Sfx.play("tiro_brotes")
+
+
+func _quitar_savia() -> void:
+	for r in _savia:
+		r["vivo"] = false
+	_savia.clear()
+	for r in _savia_ramas:
+		r["vivo"] = false
+	_savia_ramas.clear()
+	_savia_junta = 0.0
 
 
 func _paso_drones(dt: float) -> void:
