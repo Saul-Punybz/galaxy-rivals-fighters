@@ -125,12 +125,15 @@ var nodo: Node3D
 var modelo: Node3D
 var _pieza_injerto: Node3D
 var _hitbox: MeshInstance3D
-var _cascara: Node3D               # copia de la nave con la cáscara del escudo (siempre que haya)
+## ESCUDO visible: una cáscara lisa por carga (1, 2 o 3 capas concéntricas), hecha con el contorno
+## de la nave visto desde arriba (radios por ángulo, suavizados) y cerrada en una lente. Vive fuera
+## de `nodo`: no parpadea con la invulnerabilidad.
+var _escudo_raiz: Node3D
+var _capas: Array = []            # MeshInstance3D por capa
+var _capa_st: Array = []          # por capa: {grieta (-1 = nada, 0..1 se rompe), forma, brillo}
 var _cmat: ShaderMaterial
 var _cargas_antes := 0
-var _grieta := 0.0                # 1 al perder una carga (se resquebraja) y se apaga
-var _forma := 1.0                 # 0..1 la cáscara se rehace al volver la primera carga
-var _brillo := 0.0                # al ganar una carga
+static var _lentes := {}          # nave → ArrayMesh de la lente (se calcula una vez)
 var _apoyo_cd := 0.0
 var _fusion := -1.0               # segundos desde que se juntaron las 4 figuras (-1 = nada)
 var _fusion_onda := false
@@ -253,8 +256,7 @@ func crear_nodo(padre: Node3D) -> void:
 	_hitbox.position = Vector3(0, 3.0, 3.0 / tan(deg_to_rad(GR.PITCH)))
 	_hitbox.set_instance_shader_parameter("color", Color.WHITE)
 	nodo.add_child(_hitbox)
-	# escudo: cáscara tenue ceñida a la silueta (la misma nave, inflada un poco a lo largo de sus
-	# normales), de cristal, hueso o savia según la raza. Se ve siempre que haya cargas.
+	# escudo: capas lisas que siguen el contorno de la nave (cristal, hueso o savia según la raza)
 	_cmat = ShaderMaterial.new()
 	_cmat.shader = load("res://shaders/cascara.gdshader")
 	_cmat.render_priority = 1
@@ -262,13 +264,20 @@ func crear_nodo(padre: Node3D) -> void:
 	_cmat.set_shader_parameter("color", cc[0])
 	_cmat.set_shader_parameter("color2", cc[1])
 	_cmat.set_shader_parameter("raza", ["imperio", "marchitos", "brotes"].find(raza))
-	_cmat.set_shader_parameter("tam", float(cfg["tam"]))
-	_cmat.set_shader_parameter("grosor", float(cfg["tam"]) * 0.05)
-	_cascara = Modelos.instancia(nave, float(cfg["tam"]))
-	for m in Modelos.mallas(_cascara):
-		(m as MeshInstance3D).material_override = _cmat
-		(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	nodo.add_child(_cascara)
+	_escudo_raiz = Node3D.new()
+	padre.add_child(_escudo_raiz)
+	var lente := _lente(nave, float(cfg["tam"]))
+	for i in ESCUDO_TOPE:
+		var mi := MeshInstance3D.new()
+		mi.mesh = lente
+		mi.material_override = _cmat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.scale = Vector3(1.0 + 0.16 * i, 1.0 + 0.1 * i, 1.0 + 0.12 * i)
+		mi.set_instance_shader_parameter("semilla", float(i) * 0.37 + float(idx) * 0.11)
+		mi.visible = false
+		_escudo_raiz.add_child(mi)
+		_capas.append(mi)
+		_capa_st.append({"grieta": -1.0, "forma": 0.0, "brillo": 0.0})
 	_cargas_antes = cargas()
 	_crear_drones()
 
@@ -333,7 +342,9 @@ func _montar_injerto() -> void:
 func actualizar_nodo(t: float) -> void:
 	if nodo == null:
 		return
-	nodo.visible = vivo and (invul <= 0.0 or fmod(t, 0.12) < 0.08 or furia_t > 0.0)
+	# tras un golpe la nave nunca desaparece: late teñida mientras es invulnerable
+	nodo.visible = vivo
+	var late_invul := 0.3 if invul > 0.0 and furia_t <= 0.0 and fmod(t, 0.16) < 0.08 else 0.0
 	nodo.position = GR.a3d(pos, 0.0)
 	_alabeo = lerpf(_alabeo, -_mv.x * 0.7, 0.22)        # alabeo claro al ir de lado, vuelta suave
 	if modelo != null:
@@ -363,7 +374,7 @@ func actualizar_nodo(t: float) -> void:
 		_capa.set_shader_parameter("centro", nodo.global_position if nodo.is_inside_tree() else nodo.position)
 		# daño por etapas en el casco: grietas con energía que se abren al bajar el casco
 		_capa.set_shader_parameter("grietas", clampf((1.0 - casco / casco_max) * 1.3 - 0.15, 0.0, 1.0))
-		_capa.set_shader_parameter("flash", _flash * 0.35)
+		_capa.set_shader_parameter("flash", maxf(_flash * 0.35, late_invul))
 	# bocas encendidas: se nota de qué cañón sale cada disparo (más grandes con el nivel de ARMA)
 	var part: Particulas = juego.particulas if juego != null else null
 	if part != null and vivo:
@@ -402,6 +413,8 @@ func _pos_dron(d: Dictionary) -> Vector2:
 
 func quitar_nodos() -> void:
 	_cortar_fusion()
+	if _escudo_raiz != null and is_instance_valid(_escudo_raiz):
+		_escudo_raiz.queue_free()
 	for d in drones:
 		if is_instance_valid(d["nodo"]):
 			d["nodo"].queue_free()
@@ -530,8 +543,9 @@ func _apagar_rayos() -> void:
 		_haz_heraldo = {}
 	for tz in _trenza:
 		tz["r"]["vivo"] = false
+		for tr in tz.get("tramos", []):
+			tr["vivo"] = false
 	_trenza.clear()
-	trenza.clear()
 	_serp = {}
 	if not _rayo_furia.is_empty():
 		_rayo_furia["vivo"] = false
@@ -648,7 +662,7 @@ func _disparar(dt: float) -> void:
 			if R2 >= 1:
 				if _haces_r.is_empty():
 					for lado in [-1.0, 1.0]:
-						var hr := _rayo_propio(pos, ARRIBA, 1.2 + 0.2 * R2, 18.0 + 5.0 * R2, Color(1.0, 0.72, 0.3))
+						var hr := _rayo_propio(pos, ARRIBA, 3.6 + 0.6 * R2, 18.0 + 5.0 * R2, Color(1.0, 0.72, 0.3))
 						hr["estilo"] = "solar"
 						_haces_r.append(hr)
 				for k in _haces_r.size():
@@ -1097,20 +1111,18 @@ func _soltar_carga() -> void:
 	var ancho := 8.0 + 9.0 * k
 	var dps := (300.0 + 360.0 * k + 40.0 * potencia) * (1.0 + 0.05 * R)
 	var cr := Color(1.0, 0.68, 0.2)
+	# el rayo nace de la proa y la sigue mientras dura
+	var r: Dictionary = juego.rayos.nuevo(o, ARRIBA, 1000.0, ancho, cr, 0.0, 0.5 if R >= 3 else 0.45, false)
+	r["estilo"] = "solar"
+	r["dps"] = dps * (1.1 if R >= 3 else 1.0)
+	r["dueno"] = idx
+	r["sigue_j"] = self
+	r["off"] = o - pos
 	if R >= 3:
-		# haz trenzado doble: dos haces que se cruzan una y otra vez sobre la columna
-		for s in [-1.0, 1.0]:
-			var rt: Dictionary = juego.rayos.nuevo(o, ARRIBA, 1000.0, ancho * 0.72, cr, 0.0, 0.5, false)
-			rt["estilo"] = "solar"
-			rt["dps"] = dps * 0.55
-			rt["dueno"] = idx
-			_trenza.append({"r": rt, "x0": o.x, "s": s, "t": 0.0, "amp": 8.0 + 6.0 * k})
-	else:
-		# estrecho (máx. ~1/3 del ancho de la nave), se abre rápido, se sostiene y se adelgaza
-		var r: Dictionary = juego.rayos.nuevo(o, ARRIBA, 1000.0, ancho, cr, 0.0, 0.45, false)
-		r["estilo"] = "solar"
-		r["dps"] = dps
-		r["dueno"] = idx
+		# haz trenzado doble: dos hebras doradas que se cruzan cada ~115 px a lo largo de la columna
+		# (el rayo del daño va dentro, sin dibujarse)
+		r["oculto"] = true
+		_trenza.append({"r": r, "trenza": true, "t": 0.0, "k": k, "w": ancho * 0.75, "fase": 0.0, "tramos": []})
 	if R >= 2:
 		# el rayo salta de la primera unidad que toca a la más cercana
 		var t1 = _blanco_columna(o, ancho)
@@ -1129,11 +1141,14 @@ func _soltar_carga() -> void:
 				tocados.append(b["obj"])
 				desde = p2
 	if R >= 4 and k > 0.5:
-		# llamarada solar: la columna sigue ardiendo donde se soltó y se va apagando
-		var rl: Dictionary = juego.rayos.nuevo(o, ARRIBA, 1000.0, 5.0 + 4.0 * k, Color(1.0, 0.5, 0.12), 0.0, 2.2, false)
+		# llamarada solar: la columna ancha sigue ardiendo pegada a la proa y se va apagando, con gas
+		# solar que sube por ella
+		var rl: Dictionary = juego.rayos.nuevo(o, ARRIBA, 1000.0, 13.0 + 8.0 * k, Color(1.0, 0.5, 0.12), 0.0, 2.2, false)
 		rl["estilo"] = "solar"
 		rl["dps"] = 25.0 + 25.0 * k
 		rl["dueno"] = idx
+		rl["sigue_j"] = self
+		rl["off"] = o - pos
 		_trenza.append({"r": rl, "llama": true, "t": 0.0, "a0": float(rl["ancho"])})
 	pos.y = minf(pos.y + 6.0 + 6.0 * k, GR.ALTO - 56.0)    # retroceso leve
 	juego.sacudir(1.5 + 2.0 * k)
@@ -1154,7 +1169,11 @@ func _blanco_columna(o: Vector2, ancho: float):
 	return mejor
 
 
-## Catedral rango 3+: los dos haces cargados se cruzan; rango 4: la llamarada se adelgaza y suelta brasas
+## Catedral rango 3+: las dos hebras del haz trenzado siguen a la proa; rango 4: la llamarada se
+## adelgaza y el gas solar sube por la columna
+const TRENZA_C := 28
+
+
 func _paso_trenza(dt: float) -> void:
 	var i := 0
 	var part: Particulas = juego.particulas if juego != null and juego.dibujar else null
@@ -1162,53 +1181,99 @@ func _paso_trenza(dt: float) -> void:
 		var tz: Dictionary = _trenza[i]
 		var r: Dictionary = tz["r"]
 		if not r["vivo"]:
+			for tr in tz.get("tramos", []):
+				tr["vivo"] = false
 			_trenza.remove_at(i)
 			continue
 		tz["t"] = float(tz["t"]) + dt
 		var t := float(tz["t"])
+		var o: Vector2 = pos + (r["off"] as Vector2)
 		if tz.get("llama", false):
 			var kk := clampf(t / 2.2, 0.0, 1.0)
-			r["ancho"] = float(tz["a0"]) * (1.0 - 0.75 * kk)
+			r["ancho"] = float(tz["a0"]) * (1.0 - 0.7 * kk)
 			r["dps"] = float(r["dps"]) * (1.0 - dt * 0.35)
-			if part != null and randf() < 0.7:
-				var o: Vector2 = r["o"]
-				part.chispa(Vector2(o.x + randf_range(-6.0, 6.0), randf_range(40.0, o.y)), Vector2(randf_range(-50, 50), -randf_range(120, 260)),
-					randf_range(5.0, 9.0), Color(1.0, 0.55, 0.15), randf_range(0.25, 0.45))
-		else:
-			var o2: Vector2 = r["o"]
-			o2.x = float(tz["x0"]) + sin(t * 26.0) * float(tz["amp"]) * float(tz["s"])
-			r["o"] = o2
+			if part != null:
+				var w := float(r["ancho"]) * 2.2
+				# gas solar que sube pegado a la columna (corto: no deja manchas por el campo)
+				part.gas(Vector2(o.x + randf_range(-0.3, 0.3) * w, randf_range(20.0, o.y - 20.0)), w * randf_range(0.45, 0.75),
+					Color(1.0, randf_range(0.5, 0.72), 0.2, 0.12 * (1.0 - kk)), randf_range(0.18, 0.28), Vector2(0, -randf_range(260, 420)), 0.5, 0.9)
+				if randf() < 0.5:
+					part.chispa(Vector2(o.x + randf_range(-0.4, 0.4) * w, randf_range(40.0, o.y)), Vector2(randf_range(-50, 50), -randf_range(160, 300)),
+						randf_range(5.0, 9.0), Color(1.0, 0.6, 0.2), randf_range(0.25, 0.45))
+		elif tz.get("trenza", false):
+			_trenzar_solar(tz, o, dt)
 		i += 1
+
+
+func _trenzar_solar(tz: Dictionary, o: Vector2, dt: float) -> void:
+	var tramos: Array = tz["tramos"]
+	if tramos.is_empty():
+		for k in 2 * TRENZA_C:
+			var tr: Dictionary = juego.rayos.nuevo(o, ARRIBA, 10.0, 4.0, Color(1.0, 0.7, 0.25), 0.0, -1.0, false)
+			tr["estilo"] = "solar"
+			tr["tramo"] = true
+			tr["dueno"] = idx
+			tramos.append(tr)
+	var t := float(tz["t"])
+	var vida := clampf(t / 0.06, 0.0, 1.0) * clampf((0.5 - t) / 0.15, 0.0, 1.0)
+	tz["fase"] = float(tz["fase"]) + dt * 7.0
+	var d := maxf(o.y, 60.0)
+	var paso_s := d / TRENZA_C
+	var amp := 20.0 + 10.0 * float(tz["k"])
+	for h in 2:
+		var signo := 1.0 if h == 0 else -1.0
+		var ant := _punto_trenza_solar(o, 0.0, signo, amp, float(tz["fase"]))
+		for k2 in TRENZA_C:
+			var sig := _punto_trenza_solar(o, paso_s * (k2 + 1), signo, amp, float(tz["fase"]))
+			var tr: Dictionary = tramos[h * TRENZA_C + k2]
+			tr["o"] = ant
+			tr["ang"] = (sig - ant).angle()
+			tr["largo"] = ant.distance_to(sig) + 3.0
+			tr["ancho"] = float(tz["w"]) * maxf(vida, 0.05)
+			tr["color"] = Color(1.0, 0.72, 0.28) if h == 0 else Color(1.0, 0.55, 0.16)
+			tr["sem"] = paso_s * k2 / 60.0 / 31.0
+			ant = sig
+
+
+## Punto de una hebra: se cruzan cada media onda (~115 px), abriéndose desde la proa
+func _punto_trenza_solar(o: Vector2, s: float, signo: float, amp: float, fase: float) -> Vector2:
+	return o + Vector2(signo * amp * sin(TAU * s / 230.0 - fase) * clampf(s / 60.0, 0.0, 1.0), -s)
 
 
 # ================================================================ escudo visible
 
-## Lee los cambios de cargas: se resquebraja al perder una, estalla al quedarse sin ninguna y se
-## rehace (asoma mientras vuelve la primera carga)
+## Lee los cambios de cargas: la capa perdida se resquebraja y se deshace en astillas (al quedarse
+## sin ninguna, estalla); la próxima capa asoma por placas mientras se recarga y aparece al volver.
 func _mirar_cascara(dt: float) -> void:
-	var c := cargas()
+	if _capa_st.is_empty():
+		return
+	var c := mini(cargas(), ESCUDO_TOPE)
 	if c < _cargas_antes:
-		if c == 0:
-			_forma = 0.0
-			_astillas(true)
-		else:
-			_grieta = 1.0
-			_astillas(false)
+		for i in range(c, mini(_cargas_antes, ESCUDO_TOPE)):
+			_capa_st[i]["grieta"] = 0.0
+		_astillas(c == 0)
 	elif c > _cargas_antes:
-		_brillo = 1.0
-		if _cargas_antes == 0:
-			_forma = maxf(_forma, 0.25)
+		for i in range(_cargas_antes, c):
+			_capa_st[i]["grieta"] = -1.0
+			_capa_st[i]["brillo"] = 1.0
 	_cargas_antes = c
-	_grieta = maxf(0.0, _grieta - dt * 1.4)
-	_brillo = maxf(0.0, _brillo - dt * 2.2)
-	if c > 0:
-		_forma = minf(1.0, _forma + dt / 0.45)
-	else:
-		var rec := recarga_escudo()
-		var prog := escudo_t / rec if rec > 0.0 else 0.0
-		if raza == "brotes":
-			prog = maxf(prog, savia)
-		_forma = clampf((prog - 0.5) / 0.5, 0.0, 1.0) * 0.7
+	var rec := recarga_escudo()
+	var prog := escudo_t / rec if rec > 0.0 else 0.0
+	if raza == "brotes":
+		prog = maxf(prog, savia)
+	for i in _capa_st.size():
+		var st: Dictionary = _capa_st[i]
+		if float(st["grieta"]) >= 0.0:
+			st["grieta"] = float(st["grieta"]) + dt / 0.6
+			if float(st["grieta"]) >= 1.0:
+				st["grieta"] = -1.0
+		st["brillo"] = maxf(0.0, float(st["brillo"]) - dt * 2.0)
+		if i < c:
+			st["forma"] = 1.0
+		elif i == c:
+			st["forma"] = clampf((prog - 0.15) / 0.85, 0.0, 1.0)
+		else:
+			st["forma"] = 0.0
 
 
 func _astillas(estalla: bool) -> void:
@@ -1216,11 +1281,11 @@ func _astillas(estalla: bool) -> void:
 	if part == null:
 		return
 	var cc: Array = CASCARA[raza]
-	var r := float(cfg["tam"]) * 3.2
-	for k in (18 if estalla else 6):
+	var r := float(cfg["tam"]) * 3.4
+	for k in (18 if estalla else 8):
 		var a := randf() * TAU
 		var o := pos + Vector2(cos(a), sin(a) * 0.8) * r
-		part.chispa(o, Vector2.from_angle(a) * randf_range(160.0, 340.0 if estalla else 220.0), randf_range(6.0, 12.0), Color(cc[0], 0.9), randf_range(0.18, 0.32))
+		part.chispa(o, Vector2.from_angle(a) * randf_range(160.0, 340.0 if estalla else 240.0), randf_range(6.0, 12.0), Color(cc[0], 0.9), randf_range(0.18, 0.32))
 	if estalla:
 		for k in 6:
 			var a2 := TAU * k / 6.0 + randf() * 0.5
@@ -1228,21 +1293,130 @@ func _astillas(estalla: bool) -> void:
 
 
 func _dibujar_cascara() -> void:
-	if _cascara == null:
+	if _escudo_raiz == null:
 		return
-	var c := cargas()
-	var vis := vivo and nodo.visible and (c > 0 or _forma > 0.02 or _grieta > 0.0)
-	_cascara.visible = vis
-	if not vis:
+	_escudo_raiz.visible = vivo
+	if not vivo:
 		return
-	if modelo != null:
-		_cascara.rotation = modelo.rotation
-	var fuerza: float = [0.4, 0.38, 0.65, 0.95][mini(c, 3)]
-	_cmat.set_shader_parameter("fuerza", fuerza)
-	_cmat.set_shader_parameter("grieta", _grieta)
-	_cmat.set_shader_parameter("forma", _forma)
-	_cmat.set_shader_parameter("brillo", _brillo)
-	_cmat.set_shader_parameter("centro", nodo.global_position if nodo.is_inside_tree() else nodo.position)
+	_escudo_raiz.position = nodo.position
+	_escudo_raiz.rotation = Vector3(0.0, 0.0, modelo.rotation.z * 0.5 if modelo != null else 0.0)
+	var c := mini(cargas(), ESCUDO_TOPE)
+	for i in _capas.size():
+		var mi: MeshInstance3D = _capas[i]
+		var st: Dictionary = _capa_st[i]
+		var gr := float(st["grieta"])
+		var forma := float(st["forma"])
+		var vis := i < c or gr >= 0.0 or (i == c and forma > 0.01)
+		mi.visible = vis
+		if not vis:
+			continue
+		var base := Vector3(1.0 + 0.16 * i, 1.0 + 0.1 * i, 1.0 + 0.12 * i)
+		mi.scale = base * (1.0 + 0.3 * gr) if gr >= 0.0 else base
+		mi.set_instance_shader_parameter("capa_k", 1.0 if (i < c or gr >= 0.0) else 0.55)
+		mi.set_instance_shader_parameter("grieta", maxf(gr, 0.0) if gr >= 0.0 else 0.0)
+		mi.set_instance_shader_parameter("forma", 1.0 if (i < c or gr >= 0.0) else forma)
+		mi.set_instance_shader_parameter("brillo", float(st["brillo"]))
+
+
+## Lente lisa del escudo de una nave: radios del contorno visto desde arriba por ángulo (máximo de
+## los vértices, cerrado y suavizado), con margen, cerrada arriba y abajo como una lente.
+static func _lente(clave: String, tam: float) -> ArrayMesh:
+	var k := "%s_%.2f" % [clave, tam]
+	if _lentes.has(k):
+		return _lentes[k]
+	var N := 72
+	var radios := PackedFloat32Array()
+	radios.resize(N)
+	var raiz := Modelos.instancia(clave, tam)
+	var pts := PackedVector3Array()
+	for m in Modelos.mallas(raiz):
+		var mi := m as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var xf := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != null and n != raiz:
+			if n is Node3D:
+				xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		for sfc in mi.mesh.get_surface_count():
+			var vs: PackedVector3Array = mi.mesh.surface_get_arrays(sfc)[Mesh.ARRAY_VERTEX]
+			var paso := maxi(1, vs.size() / 3000)
+			for i in range(0, vs.size(), paso):
+				pts.append(xf * vs[i])
+	raiz.free()
+	var cx := 0.0
+	var cz := 0.0
+	var y0 := INF
+	var y1 := -INF
+	if pts.is_empty():
+		pts.append(Vector3(-0.4, 0, -0.5) * tam)
+		pts.append(Vector3(0.4, 0.2, 0.5) * tam)
+	var mn := pts[0]
+	var mx := pts[0]
+	for q in pts:
+		mn = mn.min(q)
+		mx = mx.max(q)
+	cx = (mn.x + mx.x) * 0.5
+	cz = (mn.z + mx.z) * 0.5
+	y0 = mn.y
+	y1 = mx.y
+	for q in pts:
+		var d := Vector2(q.x - cx, q.z - cz)
+		var b := int(fposmod(d.angle(), TAU) / TAU * N) % N
+		radios[b] = maxf(radios[b], d.length())
+	# cerrar huecos (máximo en ventana) y suavizar (promedios)
+	var r2 := PackedFloat32Array()
+	r2.resize(N)
+	for i in N:
+		var m2 := 0.0
+		for d2 in range(-3, 4):
+			m2 = maxf(m2, radios[(i + d2 + N) % N])
+		r2[i] = m2
+	for pasada in 3:
+		var r3 := PackedFloat32Array()
+		r3.resize(N)
+		for i in N:
+			var acc := 0.0
+			for d3 in range(-3, 4):
+				acc += r2[(i + d3 + N) % N]
+			r3[i] = acc / 7.0
+		r2 = r3
+	var rmax := 0.0
+	for i in N:
+		rmax = maxf(rmax, r2[i])
+	for i in N:
+		r2[i] = maxf(r2[i], rmax * 0.3) + rmax * 0.1
+	var cy := (y0 + y1) * 0.5
+	var h := maxf((y1 - y0) * 0.5 + rmax * 0.06, rmax * 0.22)
+	var M := 14
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in M + 1:
+		var phi := lerpf(-PI * 0.5, PI * 0.5, float(j) / M)
+		for i in N + 1:
+			var th := TAU * float(i % N) / N
+			var rr := r2[i % N]
+			var p := Vector3(cx + cos(th) * rr * cos(phi), cy + h * sin(phi), cz + sin(th) * rr * cos(phi))
+			var nrm := Vector3(cos(th) * cos(phi) / rr, sin(phi) / h, sin(th) * cos(phi) / rr).normalized()
+			st.set_normal(nrm)
+			st.set_uv(Vector2(float(i) / N, float(j) / M))
+			st.add_vertex(p)
+	for j in M:
+		for i in N:
+			var a0 := j * (N + 1) + i
+			var a1 := a0 + 1
+			var b0 := a0 + N + 1
+			var b1 := b0 + 1
+			st.add_index(a0)
+			st.add_index(a1)
+			st.add_index(b0)
+			st.add_index(a1)
+			st.add_index(b1)
+			st.add_index(b0)
+	var malla := st.commit()
+	_lentes[k] = malla
+	return malla
 
 
 # ================================================================ las 4 figuras
