@@ -13,6 +13,7 @@ var _mat_gas: ShaderMaterial
 var _mat_luz: ShaderMaterial
 var _caja: BoxMesh
 var cantidad := 1.0             # calidad: BAJA 0.5 · MEDIA 0.8 · ALTA 1.0
+var part: Particulas            # gas estilizado (borde de erosión) y chispas
 var tope := 260
 
 
@@ -105,13 +106,23 @@ func explosion(p: Vector2, tam: float, fac: String, grande := false) -> void:
 		"brotes": humo = Color(0.2, 0.12, 0.1)
 		"custodios": humo = Color(0.06, 0.14, 0.1)
 		"cristal": humo = Color(0.12, 0.16, 0.24)
-	var n := int(round((5 + (8 if grande else 0)) * cantidad))
+	# anticipación (destello corto) → golpe (gas de la raza que se abre con borde definido y
+	# chispas) → disipación (humo oscuro que sube y la erosión se come el gas)
+	var n := int(round((2 + (4 if grande else 0)) * cantidad))
 	for i in n:
-		var off := Vector2.from_angle(randf() * TAU) * randf() * tam * 0.4
-		gas(p + off, tam * randf_range(0.5, 0.9), humo, cs[1], 1.0, randf_range(0.9, 1.6) * (1.4 if grande else 1.0),
-			off * randf_range(0.8, 2.0) + Vector2(0, 30), randf_range(0.2, 1.0), 2.2, 0.8)
-	luz(p, tam * 1.1, (cs[0] as Color).lerp(Color.WHITE, 0.25), 0.45 if not grande else 0.9, 1.2)
-	luz(p, tam * 0.6, Color(1, 0.95, 0.85), 0.2, 1.0)
+		var off := Vector2.from_angle(randf() * TAU) * randf() * tam * 0.3
+		gas(p + off, tam * randf_range(0.4, 0.7), humo, cs[1], 0.4, randf_range(0.9, 1.5) * (1.3 if grande else 1.0),
+			off * randf_range(0.6, 1.4) + Vector2(0, -25), randf_range(0.2, 0.8), 1.8, 0.55)
+	if part != null:
+		var m := int(round((5 + (7 if grande else 0)) * cantidad))
+		for i in m:
+			var a := randf() * TAU
+			var off2 := Vector2.from_angle(a) * randf() * tam * 0.25
+			part.gas(p + off2, tam * randf_range(0.45, 0.8), (cs[0] as Color).lerp(cs[1], randf()), randf_range(0.35, 0.6) * (1.4 if grande else 1.0),
+				Vector2.from_angle(a) * randf_range(60, 200) * (1.5 if grande else 1.0), 1.0, 1.5)
+		for i in m + 2:
+			part.chispa(p, Vector2.from_angle(randf() * TAU) * randf_range(250, 600), tam * 0.35, (cs[0] as Color).lerp(Color.WHITE, 0.3), randf_range(0.2, 0.4))
+	luz(p, tam * 0.7, (cs[0] as Color).lerp(Color.WHITE, 0.25), 0.25 if not grande else 0.5, 0.9)
 	var pal := Modelos.paleta(fac)
 	for i in int(round((3 + (8 if grande else 0)) * cantidad)):
 		escombro(p, tam * 0.08, pal["casco"] if i % 2 == 0 else pal["acento"], Vector2.from_angle(randf() * TAU) * randf_range(60, 220))

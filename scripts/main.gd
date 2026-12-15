@@ -53,7 +53,8 @@ func _ready() -> void:
 	if args.has("captura"):
 		for s in String(args["captura"]).split(","):
 			_capturas.append(float(s))
-	if args.has("auto") or args.has("nivel") or args.has("final") or args.has("jefe") or args.has("nave") or args.has("raza"):
+	if args.has("auto") or args.has("nivel") or args.has("final") or args.has("jefe") or args.has("nave") or args.has("raza") \
+			or args.has("vitrina-armas") or args.has("vitrina-titan"):
 		_auto = args.has("auto")
 		_empezar_directo()
 		if String(args.get("pantalla", "")) == "pausa":
@@ -136,6 +137,20 @@ func _empezar_directo() -> void:
 		disps.append("pad:%d" % (i - 1))
 	cfg_partida = {"naves": naves, "disps": disps, "dificultad": String(args.get("dificultad", "normal")),
 		"nivel": int(args.get("nivel", 1)), "invencible": args.has("invencible"), "jefe": args.has("jefe")}
+	# vitrinas para revisar efectos de cerca (con --captura)
+	if args.has("vitrina-armas"):
+		cfg_partida["vitrina"] = "armas"
+	elif args.has("vitrina-titan"):
+		cfg_partida["vitrina"] = "titan"
+		cfg_partida["vitrina_fac"] = String(args["vitrina-titan"])
+	if cfg_partida.has("vitrina"):
+		cfg_partida["invencible"] = true
+		cfg_partida["arma"] = int(args.get("arma", 0))
+		cfg_partida["apoyo"] = int(args.get("apoyo", 0))
+		cfg_partida["fase"] = int(args.get("fase", 0))
+		cfg_partida["bomba_t"] = float(args.get("bomba", -1.0))
+		cfg_partida["foco"] = args.has("foco")
+		cfg_partida["fuego"] = not args.has("sin-fuego")
 	continues = 2
 	_iniciar_juego()
 	if args.has("final"):

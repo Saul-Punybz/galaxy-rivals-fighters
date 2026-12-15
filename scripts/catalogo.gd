@@ -150,7 +150,49 @@ static func arma(fac: String, nombre: String, cd: float, extra := {}) -> Diction
 
 ## Jefes y edificios. fases: [{hp, t (s), armas, mov}] · piezas: [{off (px desde el centro), hp, r,
 ## modelo, tam, armas}]. Un jefe intermedio (inter) tiene dos fases cortas.
+## Escala de cada jefe en pantalla: los Titanes ocupan ~la mitad del alto, los edificios jefe
+## ~30 % del ancho (16:9), los intermedios algo más de la mitad de eso. Todo lo que cuelga del
+## jefe (piezas, bocas, radios, altura) crece con él.
+const ESCALA_JEFE := {"titan": 1.45, "plataforma": 2.3, "astillero_grande": 1.4, "nucleo": 1.6, "piramide": 2.0,
+	"corona": 1.2, "ciudadela": 1.3, "singularidad": 1.1, "plataforma_inter": 2.0, "generador_inter": 2.4,
+	"astillero_inter": 1.5, "deposito_inter": 1.85, "corona_inter": 2.0, "prisma_inter": 2.2}
+
+
 static func jefe(clave: String, fac: String, acto := 1) -> Dictionary:
+	var d := _jefe_base(clave, fac, acto)
+	if d.is_empty():
+		return d
+	var k: float = ESCALA_JEFE.get(clave, 1.0)
+	d["esc"] = k
+	d["tam"] = float(d["tam"]) * k
+	d["r"] = float(d["r"]) * k
+	# arriba, con la parte de arriba dentro de la pantalla (debajo de la barra del jefe)
+	d["y"] = maxf(float(d["y"]), float(d["tam"]) * 9.5 + 34.0)
+	for p in d.get("piezas", []):
+		p["off"] = (p["off"] as Vector2) * k
+		p["r"] = float(p["r"]) * k
+		if float(p["tam"]) > 0.0:
+			p["tam"] = float(p["tam"]) * k
+		else:
+			p["tam"] = (3.0 if String(p["modelo"]) in ["", "monolito"] and d["fac"] == "custodios" else 2.6) * k
+		for w in p["armas"]:
+			_escalar_arma(w, k)
+	for f in d["fases"]:
+		for w in f["armas"]:
+			_escalar_arma(w, k)
+	return d
+
+
+static func _escalar_arma(w: Dictionary, k: float) -> void:
+	if w.has("off"):
+		w["off"] = (w["off"] as Vector2) * k
+	if w.has("dx"):
+		w["dx"] = float(w["dx"]) * k
+	if w.has("ancho") and String(w.get("p", "")) in ["laser", "barrido", "cortina"]:
+		w["ancho"] = float(w["ancho"]) * (1.0 + (k - 1.0) * 0.5)
+
+
+static func _jefe_base(clave: String, fac: String, acto := 1) -> Dictionary:
 	var k := 1.0 + 0.25 * (acto - 1)          # vida extra en el acto II y III
 	match clave:
 		"plataforma":

@@ -26,7 +26,12 @@ var entro := false
 var nodo: Node3D
 var modelo: Node3D
 var _flash := 0.0
-var _overlay: StandardMaterial3D
+var _flash_cd := 0.0               # tiempo mínimo entre destellos de daño (jefes y grandes más largo)
+var _overlay: ShaderMaterial
+var propulsor: Propulsor
+var _tam_vis := 1.0
+var _retro := 0.0                  # retroceso al disparar fuerte (jefes)
+var _humo_t := 0.0
 var _ultimo_dano := -10.0
 var corr: Array = []               # cargas de corrosión {t, dps, dueno}
 var reanimable := true
@@ -61,7 +66,7 @@ static func crear(j, clave_: String, p: Vector2, mov_: Dictionary, elite_ := fal
 	e.elite = elite_
 	e.hpmax = float(e.info["hp"]) * k_hp * (2.6 if elite_ else 1.0)
 	e.hp = e.hpmax
-	e.r = float(e.info["r"])
+	e.r = float(e.info["r"]) * (GR.ESC_R if String(e.info.get("clase", "nave")) != "roca" else 1.4)
 	e.pts = int(e.info["pts"]) * (3 if elite_ else 1)
 	for w in e.info["armas"]:
 		e.armas.append({"w": w, "cd": float(w["cd"]) * randf_range(0.2, 0.6) + 0.25, "est": {}})
@@ -126,15 +131,25 @@ func crear_nodo(padre: Node3D) -> void:
 	var tam: float = float(datos_jefe.get("tam", 10.0)) if jefe else float(info["tam"])
 	if jefe and not Modelos.existe(mk) and datos_jefe.has("alt"):
 		mk = datos_jefe["alt"]
+	if not jefe:
+		tam *= GR.ESC_ENEMIGO if clase() != "roca" else 1.5
+	_tam_vis = tam
 	modelo = Modelos.instancia(mk, tam)
 	modelo.rotation_degrees.y = 180.0          # los enemigos miran hacia abajo
 	nodo.add_child(modelo)
-	_overlay = StandardMaterial3D.new()
-	_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_overlay.albedo_color = Color(1, 1, 1, 0)
+	# capa encima del casco: contraluz de su color, destello de daño teñido, energía y grietas
+	var cs: Array = GR.COLOR.get(fac, GR.COLOR["imperio"])
+	_overlay = _capa_casco(cs[0], tam, 0.45 if jefe else 0.85)
 	for m in Modelos.mallas(modelo):
 		(m as MeshInstance3D).material_overlay = _overlay
+	if titan():
+		_overlay.set_shader_parameter("energia", 0.35)
+	# motores en las toberas reales: naves y Titanes (los edificios no vuelan)
+	if clase() == "nave" or titan():
+		if titan():
+			propulsor = Propulsor.crear(modelo, mk, tam, fac, 0.16, 0.03, 4)
+		else:
+			propulsor = Propulsor.crear(modelo, mk, tam, fac, 0.3, 0.06, 2)
 	if elite:
 		_marca_elite()
 	for p in piezas:
@@ -146,14 +161,38 @@ func crear_nodo(padre: Node3D) -> void:
 		pn.rotation_degrees.y = 180.0
 		nodo.get_parent().add_child(pn)
 		p["nodo"] = pn
-		var ov := StandardMaterial3D.new()
-		ov.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		ov.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		ov.albedo_color = Color(1, 1, 1, 0)
+		var ov := _capa_casco(cs[0], pt, 0.6)
 		for m in Modelos.mallas(pn):
 			(m as MeshInstance3D).material_overlay = ov
 		p["ov"] = ov
 	actualizar_nodo()
+
+
+static func _capa_casco(c: Color, tam: float, contra_k: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/casco_energia.gdshader")
+	m.set_shader_parameter("contra", c)
+	m.set_shader_parameter("contra_k", contra_k)
+	m.set_shader_parameter("destello", c.lerp(Color.WHITE, 0.45))
+	m.set_shader_parameter("tam", tam)
+	m.set_shader_parameter("semilla", randf() * 10.0)
+	return m
+
+
+func titan() -> bool:
+	return jefe and bool(datos_jefe.get("titan", false))
+
+
+## Tope del destello de daño: pulso tenue, nunca tapa la textura
+func _tope_flash() -> float:
+	return 0.22 if (jefe or r > 40.0) else 0.4
+
+
+func _pulso_flash() -> void:
+	if _flash_cd > 0.0:
+		return
+	_flash = 1.0
+	_flash_cd = 0.3 if (jefe or r > 40.0) else 0.1
 
 
 func _marca_elite() -> void:
@@ -197,11 +236,19 @@ func tipo_injerto() -> String:
 func actualizar_nodo() -> void:
 	if nodo == null:
 		return
-	nodo.position = GR.a3d(pos, 0.0)
+	nodo.position = GR.a3d(pos + Vector2(0, -_retro), 0.0)
 	if not jefe and clase() == "nave":
 		var inclin := clampf(vel.x / 300.0, -0.5, 0.5)
 		modelo.rotation = Vector3(0, PI, -inclin)
-	_overlay.albedo_color.a = clampf(_flash, 0.0, 0.3 if jefe else 0.55)
+	_overlay.set_shader_parameter("flash", _flash * _tope_flash())
+	if jefe:
+		_overlay.set_shader_parameter("centro", nodo.global_position if nodo.is_inside_tree() else nodo.position)
+	if propulsor != null:
+		var emp := 1.0 + clampf(vel.y / 160.0, -0.8, 1.0)
+		if jefe and invul > 50.0:
+			emp = 2.0
+		propulsor.actualizar(emp, clampf(vel.x / 250.0, -1.0, 1.0), 0.6 if not jefe else 1.0)
+	_avisos_armas()
 	var rombo := nodo.get_node_or_null("Rombo")
 	if rombo != null:
 		rombo.rotation.y = t * 3.0
@@ -211,7 +258,58 @@ func actualizar_nodo() -> void:
 			continue
 		pn.visible = p["viva"]
 		pn.position = GR.a3d(pos + (p["off"] as Vector2), 0.3)
-		(p["ov"] as StandardMaterial3D).albedo_color.a = clampf(float(p["flash"]), 0.0, 0.8)
+		(p["ov"] as ShaderMaterial).set_shader_parameter("flash", float(p["flash"]) * 0.3)
+
+
+## Anticipación: carga visible en la boca de cada arma antes de disparar
+func _avisos_armas() -> void:
+	var part: Particulas = juego.particulas if juego != null else null
+	if part == null or muerto or (jefe and (invul > 0.0 or muriendo >= 0.0)) or (not jefe and not entro):
+		return
+	var c: Color = GR.COLOR.get(fac, GR.COLOR["imperio"])[0]
+	var lista: Array = [[armas, Vector2.ZERO]]
+	for p in piezas:
+		if p["viva"]:
+			lista.append([p["armas"], p["off"]])
+	var ventana := 0.7 if jefe else 0.4
+	for par in lista:
+		for a in par[0]:
+			var w: Dictionary = a["w"]
+			if String(w["p"]) in ["invocar", "reanimar"]:
+				continue
+			var cd := float(a["cd"]) / maxf(float(juego.cad_k) * (1.3 if jefe else 1.0), 0.01)
+			if cd < ventana:
+				var k := 1.0 - cd / ventana
+				var o: Vector2 = pos + (par[1] as Vector2) + (w.get("off", Vector2.ZERO) as Vector2)
+				var tam := (30.0 + r * 0.5) if jefe else (14.0 + r * 0.6)
+				part.marca(o, tam * (0.5 + 0.7 * k), c, k)
+				if titan():
+					_carga_titan(part, w, o, k, c)
+
+
+## Carga de los Titanes: arcos entre los cañones del Cenit, costillar encendido en la Catacumba,
+## cristales de la melena en la Ceiba
+func _carga_titan(part: Particulas, w: Dictionary, o: Vector2, k: float, c: Color) -> void:
+	match fac:
+		"imperio":
+			var dx := float(w.get("dx", 70.0))
+			var a := o + Vector2(-dx, 0)
+			var b := o + Vector2(dx, 0)
+			if randf() < 0.6 * k:
+				var t := randf()
+				var p := a.lerp(b, t) + Vector2(0, sin(t * PI) * randf_range(-20, 20))
+				part.chispa(p, Vector2(randf_range(-1, 1), randf_range(-0.3, 0.3)).normalized() * 300.0, 26.0 * k + 8.0, c.lerp(Color.WHITE, 0.4), 0.08)
+			part.marca(a, 26.0 * k + 6.0, c, k)
+			part.marca(b, 26.0 * k + 6.0, c, k)
+		"marchitos":
+			_overlay.set_shader_parameter("energia", 0.35 + 0.25 * fase + 0.9 * k)
+		_:
+			for lado in [-1.0, 1.0]:
+				part.marca(pos + Vector2(lado * 120.0 * _esc_jefe(), 20.0), 30.0 * k + 8.0, c, k, Particulas.ESPORA)
+
+
+func _esc_jefe() -> float:
+	return float(datos_jefe.get("esc", 1.0))
 
 
 func quitar_nodo() -> void:
@@ -230,9 +328,13 @@ func clase() -> String:
 
 func paso(dt: float) -> void:
 	t += dt
-	_flash = maxf(0.0, _flash - dt * 9.0)
+	_flash = maxf(0.0, _flash - dt * 8.0)
+	_flash_cd -= dt
+	_retro = maxf(0.0, _retro - dt * 40.0)
 	for p in piezas:
 		p["flash"] = maxf(0.0, float(p["flash"]) - dt * 6.0)
+	if propulsor != null and juego.dibujar and juego.particulas != null:
+		propulsor.estela(juego.particulas, dt, 40.0 if titan() else 14.0, 1.0)
 	if jefe:
 		_paso_jefe(dt)
 	else:
@@ -311,6 +413,15 @@ func _armas(dt: float, lista: Array, o: Vector2) -> void:
 				juego.dens_extra = 1.5 if jefe and not inter else (1.25 if jefe else 1.0)
 				Patrones.disparar(juego, fac, desde, w, a["est"])
 				juego.dens_extra = 1.0
+				if jefe and juego.dibujar and juego.particulas != null:
+					# disparo con peso: retroceso, sacudida y gas en la boca
+					var cc: Color = GR.COLOR.get(fac, GR.COLOR["imperio"])[0]
+					var fuerte := titan() and float(w.get("cd", 1.0)) >= 0.5
+					if fuerte:
+						_retro = 12.0
+						juego.sacudir(3.0)
+					if fuerte or randf() < 0.3:
+						juego.particulas.gas(desde, 60.0 if fuerte else 30.0, cc, 0.4, Vector2(0, 60), 1.2, 1.6)
 				# el rayo sigue a quien lo disparó
 				if a["est"].has("rayo"):
 					var ry: Dictionary = a["est"]["rayo"]
@@ -353,7 +464,17 @@ func corroer(cargas: int, dps: float, dueno: int) -> void:
 
 func _paso_jefe(dt: float) -> void:
 	if muriendo >= 0.0:
+		var antes := muriendo
 		muriendo += dt
+		# muerte en etapas: cadena de explosiones · colapso del núcleo · disolución
+		if antes < 1.2 and muriendo >= 1.2 and juego.particulas != null:
+			var cs0: Array = GR.COLOR.get(fac, GR.COLOR["imperio"])
+			for k in 10:
+				juego.particulas.gas(pos + Vector2.from_angle(TAU * k / 10.0) * r * 0.4, r * 1.2, cs0[0], 0.9, Vector2.from_angle(TAU * k / 10.0) * 160.0, 2.0, 2.2)
+			for k in 24:
+				juego.particulas.chispa(pos, Vector2.from_angle(randf() * TAU) * randf_range(300, 700), 40.0, cs0[0].lerp(Color.WHITE, 0.4), 0.5)
+			juego.sacudir(16.0)
+			juego.efectos.luz(pos, r * 3.0, cs0[0], 0.6, 1.2)
 		vel = Vector2(0, 14)
 		pos += vel * dt
 		if randf() < 0.35:
@@ -375,6 +496,8 @@ func _paso_jefe(dt: float) -> void:
 		return
 	invul = maxf(0.0, invul - dt)
 	fase_t += dt
+	if titan():
+		_danio_titan(dt)
 	match String(fases[fase].get("mov", "quieto")):
 		"vaiven":
 			var objx := GR.ANCHO * 0.5 + sin(t * 0.35) * (GR.ANCHO * 0.22)
@@ -390,6 +513,27 @@ func _paso_jefe(dt: float) -> void:
 				_armas(dt, p["armas"], pos + (p["off"] as Vector2))
 	if fase_t >= tiempo_fase() or fase_hp <= 0.0:
 		_siguiente_fase()
+
+
+## El Titán se va rompiendo: grietas con energía que se abren, humo, fuego de su color y trozos
+func _danio_titan(dt: float) -> void:
+	var perdido := 1.0 - clampf(fase_hp / maxf(fase_hpmax, 1.0), 0.0, 1.0)
+	var g := clampf(fase * 0.34 + perdido * 0.3, 0.0, 1.0)
+	if _overlay != null:
+		_overlay.set_shader_parameter("grietas", g)
+		_overlay.set_shader_parameter("energia", 0.35 + 0.3 * fase)
+	if not juego.dibujar:
+		return
+	_humo_t -= dt
+	if _humo_t <= 0.0 and g > 0.1:
+		_humo_t = 0.35 / (0.5 + g * 2.0)
+		var cs: Array = GR.COLOR.get(fac, GR.COLOR["imperio"])
+		var p := pos + Vector2(randf_range(-r, r) * 0.9, randf_range(-r * 1.6, r * 1.2))
+		juego.efectos.gas(p, randf_range(40, 70), Color(0.08, 0.07, 0.08), cs[1], 0.5, 1.8, Vector2(randf_range(-20, 20), -60), 1.5, 2.0, 0.55)
+		juego.particulas.gas(p, randf_range(26, 44), cs[0], 0.45, Vector2(0, -40), 1.6, 1.3)
+		if g > 0.6 and randf() < 0.3:
+			var pal := Modelos.paleta(fac)
+			juego.efectos.escombro(p, 14.0, pal["casco"], Vector2(randf_range(-80, 80), randf_range(40, 140)))
 
 
 func _mover_piezas(dt: float) -> void:
@@ -412,6 +556,13 @@ func _siguiente_fase() -> void:
 	_empezar_fase(fase + 1)
 	invul = 1.4
 	Sfx.play("fase")
+	if titan() and juego.dibujar:
+		# cambio de fase: el casco revienta en varios puntos y suelta trozos
+		var pal := Modelos.paleta(fac)
+		for k in 6:
+			var p := pos + Vector2(randf_range(-r, r), randf_range(-r * 1.5, r))
+			juego.efectos.explosion(p, randf_range(50, 90), fac, true)
+			juego.efectos.escombro(p, 22.0, pal["casco"], Vector2(randf_range(-120, 120), randf_range(60, 200)))
 
 
 func morir_jefe() -> void:
@@ -419,6 +570,9 @@ func morir_jefe() -> void:
 		return
 	muriendo = 0.0
 	invul = 99.0
+	if propulsor != null:
+		propulsor.quitar()
+		propulsor = null
 	juego.pausa_impacto(0.18)
 	juego.camara_lenta(1.2)
 	juego.sacudir(14.0)
@@ -461,8 +615,8 @@ func recibir(dano: float, p: Vector2, dueno := -1, corrosion := 0.0, flash := tr
 				if invul > 0.0:
 					return true
 				pz["hp"] = float(pz["hp"]) - dano
-				if flash:
-					pz["flash"] = 0.6
+				if flash and float(pz["flash"]) <= 0.05:
+					pz["flash"] = 1.0
 				if float(pz["hp"]) <= 0.0:
 					pz["viva"] = false
 					juego.pieza_destruida(self, pz, dueno)
@@ -472,13 +626,13 @@ func recibir(dano: float, p: Vector2, dueno := -1, corrosion := 0.0, flash := tr
 		fase_hp -= dano
 		hp -= dano
 		if flash:
-			_flash = maxf(_flash, 0.3)
+			_pulso_flash()
 		if corrosion > 0.0:
 			corroer(1, corrosion, dueno)
 		return true
 	hp -= dano
 	if flash:
-		_flash = 0.7
+		_pulso_flash()
 	if corrosion > 0.0:
 		corroer(1, corrosion, dueno)
 	if hp <= 0.0 and not muerto:

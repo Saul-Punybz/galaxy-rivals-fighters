@@ -11,12 +11,12 @@ extends RefCounted
 ##              Gran Tronco (triples ráfagas desde el casco · foco convergen · vainas que revientan · se cura)
 
 const NAVES := {
-	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 2.6, "tam": 3.7, "escudo": 1, "recarga": 12.0},
-	"catedral": {"raza": "imperio", "vel": 205.0, "foco": 96.0, "hit": 3.4, "tam": 5.0, "escudo": 2, "recarga": 10.0},
-	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 2.3, "tam": 3.7, "escudo": 0, "recarga": 14.0},
-	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 3.1, "tam": 4.9, "escudo": 0, "recarga": 14.0},
-	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 1.9, "tam": 3.5, "escudo": 0, "recarga": 14.0},
-	"tronco": {"raza": "brotes", "vel": 225.0, "foco": 102.0, "hit": 3.1, "tam": 4.9, "escudo": 0, "recarga": 15.0},
+	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 2.6, "tam": 7.2, "escudo": 1, "recarga": 12.0},
+	"catedral": {"raza": "imperio", "vel": 205.0, "foco": 96.0, "hit": 3.4, "tam": 9.4, "escudo": 2, "recarga": 10.0},
+	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 2.3, "tam": 7.2, "escudo": 0, "recarga": 14.0},
+	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 14.0},
+	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 1.9, "tam": 6.9, "escudo": 0, "recarga": 14.0},
+	"tronco": {"raza": "brotes", "vel": 225.0, "foco": 102.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 15.0},
 }
 const NOMBRES := {"heraldo": "HERALDO", "catedral": "CATEDRAL", "carronero": "CARROÑERO", "osario": "OSARIO", "semilla": "SEMILLA", "tronco": "GRAN TRONCO"}
 const POR_RAZA := {"imperio": ["heraldo", "catedral"], "marchitos": ["carronero", "osario"], "brotes": ["semilla", "tronco"]}
@@ -30,7 +30,8 @@ const MEJORA_MAX := 4
 const MEJORA_COLOR := {"arma": Color(1.0, 0.42, 0.12), "apoyo": Color(0.35, 1.0, 0.55), "escudo": Color(0.45, 0.8, 1.0), "bomba": Color(1.0, 0.92, 0.3)}
 const ESCUDO_COLOR := {"imperio": Color(0.5, 0.85, 1.0), "marchitos": Color(0.92, 0.86, 0.72), "brotes": Color(1.0, 0.55, 0.7)}
 const BOMBA_BASE := 28.0          # segundos de recarga de la bomba sin mejora
-const ESC := 1.55                 # escala de las bocas y del tamaño de los disparos (naves grandes)
+const ESC := 2.8                  # escala de las bocas (naves grandes: ~10 % del ancho las ligeras, ~13 % las pesadas)
+const ESC_BALA := 2.0             # escala del radio de los disparos
 const ROCE_R := 22.0
 const VIDAS := 3
 
@@ -81,7 +82,11 @@ var modelo: Node3D
 var _pieza_injerto: Node3D
 var _hitbox: MeshInstance3D
 var _escudo_vis: MeshInstance3D
-var _estela: Array = []
+var _escudo_pulso := 0.0          # el escudo solo se ve al recibir un golpe o al regenerarse
+var propulsor: Propulsor
+var _capa: ShaderMaterial          # energía en el casco (barrido al subir de nivel)
+var _barrido := -1.0
+var _bocas: Array = []            # bocas encendidas este instante {p (offset), t, c, tam}
 
 # temporizadores de armas
 var _cd := 0.0
@@ -133,28 +138,13 @@ func crear_nodo(padre: Node3D) -> void:
 	padre.add_child(nodo)
 	modelo = Modelos.instancia(nave, float(cfg["tam"]))
 	nodo.add_child(modelo)
-	# estela de motor: gas aditivo suave que sale hacia atrás
-	var plume := MeshInstance3D.new()
-	var cono := CylinderMesh.new()
-	cono.top_radius = 0.0
-	cono.bottom_radius = 0.22
-	cono.height = 1.4
-	cono.radial_segments = 10
-	cono.cap_top = false
-	cono.cap_bottom = false
-	plume.mesh = cono
-	var pm := ShaderMaterial.new()
-	pm.shader = load("res://shaders/soft_plume.gdshader")
-	var cs: Array = GR.COLOR[raza]
-	pm.set_shader_parameter("tint", (cs[0] as Color).lerp(Color.WHITE, 0.3))
-	pm.set_shader_parameter("tint_far", cs[1])
-	pm.set_shader_parameter("intensity", 1.4)
-	plume.material_override = pm
-	plume.rotation_degrees = Vector3(-90, 0, 0)
-	plume.position = Vector3(0, 0, float(cfg["tam"]) * 0.5 + 0.6)
-	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	nodo.add_child(plume)
-	_estela.append(plume)
+	# motores: una llama por tobera real del modelo
+	propulsor = Propulsor.crear(modelo, nave, float(cfg["tam"]), raza, 0.36, 0.055, 4)
+	# capa de energía encima del casco (contraluz suave, barrido al subir de nivel)
+	_capa = Enemigo._capa_casco(GR.COLOR[raza][0], float(cfg["tam"]), 0.35)
+	for m in Modelos.mallas(modelo):
+		if m != null and not (m in propulsor.llamas):
+			(m as MeshInstance3D).material_overlay = _capa
 	# hitbox visible en foco: punto blanco con borde de color
 	_hitbox = MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -170,13 +160,13 @@ func crear_nodo(padre: Node3D) -> void:
 	_hitbox.position = Vector3(0, 3.0, 3.0 / tan(deg_to_rad(GR.PITCH)))
 	_hitbox.set_instance_shader_parameter("color", Color.WHITE)
 	nodo.add_child(_hitbox)
-	# escudo de cristal / savia: burbuja tenue
+	# escudo de cristal / hueso / savia: solo un borde fresnel que se enciende al golpe o al regenerarse
 	_escudo_vis = MeshInstance3D.new()
 	var es := SphereMesh.new()
-	es.radius = float(cfg["tam"]) * 0.58
+	es.radius = float(cfg["tam"]) * 0.56
 	es.height = es.radius * 2.0
-	es.radial_segments = 16
-	es.rings = 8
+	es.radial_segments = 32
+	es.rings = 16
 	_escudo_vis.mesh = es
 	var em := ShaderMaterial.new()
 	em.shader = load("res://shaders/escudo.gdshader")
@@ -197,18 +187,20 @@ func _crear_drones() -> void:
 	var n := int(mejoras["apoyo"]) + (2 if nave == "semilla" else 0)
 	for i in n:
 		var mi: Node3D
+		# APOYO también evoluciona: cada nivel, módulos más grandes y más encendidos
+		var nv := float(mejoras["apoyo"])
 		if raza == "marchitos":
-			mi = Modelos.instancia("despojo", 1.6)
+			mi = Modelos.instancia("despojo", 2.6 + 0.3 * nv)
 		else:
 			var m := MeshInstance3D.new()
 			var s := SphereMesh.new()
-			s.radius = 0.36 if raza == "imperio" else 0.3
+			s.radius = (0.62 if raza == "imperio" else 0.52) * (1.0 + 0.12 * nv)
 			s.height = s.radius * (2.6 if raza == "imperio" else 2.0)
 			s.radial_segments = 4 if raza == "imperio" else 8
 			s.rings = 2 if raza == "imperio" else 4
 			m.mesh = s
 			var c := Color(1.0, 0.8, 0.35) if raza == "imperio" else Color(1.0, 0.45, 0.65)
-			m.material_override = Modelos._mat(c, 0.0, 1.0, 2.2)
+			m.material_override = Modelos._mat(c, 0.0, 1.0, 2.0 + 0.4 * nv)
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi = m
 		if nodo != null:
@@ -251,11 +243,28 @@ func actualizar_nodo(t: float) -> void:
 	if modelo != null:
 		modelo.rotation.z = _alabeo
 	_hitbox.visible = vivo and (foco or asistido)
-	_escudo_vis.visible = escudo > 0 or savia_escudo > 0
+	_escudo_vis.visible = _escudo_pulso > 0.0
 	if _escudo_vis.visible:
-		(_escudo_vis.material_override as ShaderMaterial).set_shader_parameter("fuerza", 0.45 + 0.3 * (escudo + savia_escudo))
-	for p in _estela:
-		(p as Node3D).scale = Vector3.ONE * (0.7 if foco else 1.0)
+		(_escudo_vis.material_override as ShaderMaterial).set_shader_parameter("fuerza", _escudo_pulso * (0.7 + 0.15 * (escudo + savia_escudo)))
+		_escudo_vis.scale = Vector3(1.0, 0.35, 1.0) * (1.0 + (1.0 - _escudo_pulso) * 0.08)
+	if propulsor != null:
+		var emp := 1.0 - _mv.y * 0.9
+		if foco:
+			emp *= 0.6
+		propulsor.actualizar(emp, _mv.x, 1.0 + 0.08 * int(mejoras["arma"]))
+	if _capa != null:
+		_capa.set_shader_parameter("barrido", _barrido)
+		_capa.set_shader_parameter("energia", 0.25 if int(mejoras["arma"]) >= 4 else 0.0)
+		_capa.set_shader_parameter("centro", nodo.global_position if nodo.is_inside_tree() else nodo.position)
+	# bocas encendidas: se nota de qué cañón sale cada disparo (más grandes con el nivel de ARMA)
+	var part: Particulas = juego.particulas if juego != null else null
+	if part != null and vivo:
+		if nave == "catedral" and _carga > 0.2:
+			# carga del láser: luz que converge en la boca, crece hasta soltarla
+			part.marca(pos + Vector2(0, -34) * ESC * 0.6, 30.0 + 70.0 * _carga, Color(1.0, 0.66, 0.22), clampf(_carga / 1.4, 0.0, 1.0))
+		for b in _bocas:
+			var kk: float = float(b["t"]) / 0.07
+			part.marca(pos + (b["p"] as Vector2), float(b["tam"]) * (0.6 + 0.4 * kk), b["c"], 0.35 + 0.1 * int(mejoras["arma"]))
 	for d in drones:
 		var mi: Node3D = d["nodo"]
 		mi.visible = vivo
@@ -266,7 +275,7 @@ func actualizar_nodo(t: float) -> void:
 
 
 func _pos_dron(d: Dictionary) -> Vector2:
-	var r := 60.0 if raza != "marchitos" else 72.0
+	var r := 105.0 if raza != "marchitos" else 120.0
 	if foco:
 		r *= 0.6
 	return pos + Vector2(cos(d["ang"]), sin(d["ang"]) * 0.7) * r
@@ -292,6 +301,20 @@ func paso(dt: float, ent: Dictionary) -> void:
 		return
 	invul = maxf(0.0, invul - dt)
 	amarre = maxf(0.0, amarre - dt)
+	_escudo_pulso = maxf(0.0, _escudo_pulso - dt * 1.8)
+	if _barrido >= 0.0:
+		_barrido += dt * 1.6
+		if _barrido > 1.0:
+			_barrido = -1.0
+	var bi := 0
+	while bi < _bocas.size():
+		_bocas[bi]["t"] = float(_bocas[bi]["t"]) - dt
+		if float(_bocas[bi]["t"]) <= 0.0:
+			_bocas.remove_at(bi)
+		else:
+			bi += 1
+	if propulsor != null and juego.dibujar and juego.particulas != null:
+		propulsor.estela(juego.particulas, dt, 22.0, 1.0)
 	foco = bool(ent.get("foco", false))
 	var antes_disp := disparando
 	disparando = bool(ent.get("disparo", false))
@@ -305,8 +328,8 @@ func paso(dt: float, ent: Dictionary) -> void:
 	pos += mv * v * dt
 	if ent.has("delta"):
 		pos += ent["delta"]
-	pos.x = clampf(pos.x, 14.0, GR.ANCHO - 14.0)
-	pos.y = clampf(pos.y, 40.0, GR.ALTO - 18.0)
+	pos.x = clampf(pos.x, 30.0, GR.ANCHO - 30.0)
+	pos.y = clampf(pos.y, 60.0, GR.ALTO - 56.0)
 	# roce: el multiplicador decae si no hay roce
 	_sin_roce += dt
 	if _sin_roce > 1.2:
@@ -329,6 +352,7 @@ func paso(dt: float, ent: Dictionary) -> void:
 	if savia >= 1.0 and savia_escudo < 1:
 		savia = 0.0
 		savia_escudo = 1
+		_escudo_pulso = 1.0
 		Sfx.play("escudo")
 	# furia
 	if bool(ent.get("furia", false)) and furia >= 100.0 and furia_t <= 0.0:
@@ -378,7 +402,7 @@ func _quitar_rayos_injerto() -> void:
 
 
 func _rayo_propio(o: Vector2, ang: float, ancho: float, dps: float, c: Color) -> Dictionary:
-	var r: Dictionary = juego.rayos.nuevo(o, ang, 1000.0, ancho * ESC, c, 0.0, -1.0, false)
+	var r: Dictionary = juego.rayos.nuevo(o, ang, 1000.0, ancho * ESC_BALA * 1.1, c, 0.0, -1.0, false)
 	r["dps"] = dps
 	r["dueno"] = idx
 	return r
@@ -387,7 +411,18 @@ func _rayo_propio(o: Vector2, ang: float, ancho: float, dps: float, c: Color) ->
 func _bala(p: Vector2, ang: float, v: float, forma: int, c: Color, radio: float, dano: float, perfora := 1) -> int:
 	# naves grandes: las bocas se separan y los disparos engordan, pero translúcidos
 	var q := pos + (p - pos) * ESC
-	return juego.balas.del_jugador(q, Vector2.from_angle(ang) * v, forma, Color(c, c.a * 0.85), radio * ESC, dano, idx, perfora)
+	juego.balas.nivel_actual = float(mejoras["arma"])
+	# boca encendida un instante (una por boca)
+	var off := q - pos
+	var nueva := true
+	for b in _bocas:
+		if (b["p"] as Vector2).distance_squared_to(off) < 16.0:
+			b["t"] = 0.07
+			nueva = false
+			break
+	if nueva and _bocas.size() < 12 and absf(off.x) < 200.0 and absf(off.y) < 200.0:
+		_bocas.append({"p": off, "t": 0.07, "c": Color(c, 1.0), "tam": radio * ESC_BALA * (2.0 + 0.35 * int(mejoras["arma"]))})
+	return juego.balas.del_jugador(q, Vector2.from_angle(ang) * v, forma, Color(c, c.a * 0.85), radio * ESC_BALA, dano, idx, perfora)
 
 
 const ARRIBA := -PI * 0.5
@@ -428,8 +463,7 @@ func _disparar(dt: float) -> void:
 				_rayo_foco["o"] = o2
 			else:
 				_carga = minf(1.4, _carga + dt)
-				if _carga > 0.25 and randf() < 0.2:
-					juego.efectos.luz(pos + Vector2(0, -34), 18.0 + 30.0 * _carga, Color(1.0, 0.6, 0.2), 0.1, 0.6)
+				pass
 			# láseres finos automáticos desde las cúpulas, al enemigo más cercano
 			if _cd2 <= 0.0:
 				_cd2 = maxf(0.16, 0.36 - 0.04 * P)
@@ -780,12 +814,14 @@ func golpear() -> String:
 	if escudo > 0:
 		escudo -= 1
 		escudo_t = 0.0
+		_escudo_pulso = 1.0
 		invul = 1.0
 		Sfx.play("escudo")
 		juego.efectos.luz(pos, 60.0, Color(0.6, 0.9, 1.0), 0.3, 0.8)
 		return "escudo"
 	if savia_escudo > 0:
 		savia_escudo = 0
+		_escudo_pulso = 1.0
 		invul = 1.0
 		Sfx.play("escudo")
 		juego.efectos.luz(pos, 60.0, Color(1.0, 0.5, 0.65), 0.3, 0.8)
@@ -852,6 +888,7 @@ func subir_mejora(tipo: String) -> void:
 		sumar(2000)
 		return
 	mejoras[tipo] = int(mejoras[tipo]) + 1
+	_barrido = 0.0                    # la nave lo muestra: energía que recorre el casco
 	match tipo:
 		"apoyo":
 			_crear_drones()

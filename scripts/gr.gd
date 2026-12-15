@@ -11,6 +11,8 @@ extends RefCounted
 static var ANCHO := 630.0
 const ALTO := 840.0
 const K := 0.05                       # unidades del mundo por px lógico (en X)
+const ESC_ENEMIGO := 2.0              # los enemigos comunes se ven así de más grandes que su tam de catálogo
+const ESC_R := 1.7                    # y su radio de choque crece esto
 const PITCH := 68.0                   # inclinación de la cámara (grados desde la horizontal)
 const FOV := 17.0                     # campo de visión vertical de la cámara en perspectiva
 ## Cámara en perspectiva: un punto lógico (x, y) a la altura h se coloca exactamente sobre el
@@ -59,6 +61,24 @@ static var _zs := -1.0
 
 
 ## Escala en Z para que la inclinación de la cámara no achate el campo
+## Rectángulo del plano XZ a la altura h que cubre todo el encuadre (con margen, en fracción),
+## para el cielo y las capas del fondo: sirve para cualquier aspecto de pantalla.
+static func rect_plano(h: float, margen := 0.25) -> Rect2:
+	var mx := ANCHO * margen
+	var my := ALTO * margen
+	var r := Rect2()
+	var primero := true
+	for p in [Vector2(-mx, -my), Vector2(ANCHO + mx, -my), Vector2(-mx, ALTO + my), Vector2(ANCHO + mx, ALTO + my)]:
+		var w := a3d(p, h)
+		var q := Vector2(w.x, w.z)
+		if primero:
+			r = Rect2(q, Vector2.ZERO)
+			primero = false
+		else:
+			r = r.expand(q)
+	return r
+
+
 static func zs() -> float:
 	if _zs < 0.0:
 		_zs = K / sin(deg_to_rad(PITCH))

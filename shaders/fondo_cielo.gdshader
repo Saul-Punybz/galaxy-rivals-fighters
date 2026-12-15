@@ -14,6 +14,10 @@ uniform vec3 gas_b : source_color = vec3(0.03, 0.12, 0.22);
 uniform float gas = 0.5;
 uniform float semilla = 0.0;
 uniform float escala_u = 1.0;
+uniform vec3 neb_a : source_color = vec3(0.2, 0.05, 0.3);
+uniform vec3 neb_b : source_color = vec3(0.05, 0.15, 0.35);
+uniform vec3 neb_c : source_color = vec3(0.4, 0.15, 0.1);
+uniform float neb = 0.6;
 
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float ruido(vec2 p) {
@@ -32,5 +36,13 @@ void fragment() {
 	vec2 q = vec2(UV.x * 3.0, (UV.y - desp * 1.6) * 4.0) + semilla;
 	float n = fbm(q + fbm(q * 0.6) * 1.4);
 	c += mix(gas_a, gas_b, smoothstep(0.35, 0.8, n)) * smoothstep(0.35, 0.85, n) * gas;
+	// nebulosa en tres colores del nivel (dominio torcido, bordes con forma)
+	vec2 r = vec2(UV.x * 2.2, (UV.y - desp * 1.2) * 2.6) + semilla * 1.3;
+	float w = fbm(r * 0.8);
+	float mm = fbm(r + w * 2.0);
+	float k = fbm(r * 1.9 - w);
+	vec3 nc = mix(neb_a, neb_b, smoothstep(0.35, 0.65, w));
+	nc = mix(nc, neb_c, smoothstep(0.5, 0.75, k));
+	c += nc * smoothstep(0.38, 0.7, mm) * neb;
 	ALBEDO = c;
 }

@@ -1,7 +1,15 @@
 shader_type spatial;
-// Balas del jugador y fichas de puntos: suaves, aditivas y algo traslúcidas para no tapar las
-// balas enemigas. Mismas formas que bala_enemiga.
+// Proyectiles del jugador (y fichas de puntos): cabeza con cuerpo y núcleo, funda animada y estela
+// que fluye, recortada por erosión (bordes definidos, no óvalos borrosos). Aditivos y por debajo
+// de las balas enemigas. UV.y = 1 en la cabeza (avance), 0 al final de la estela.
+// INSTANCE_CUSTOM = (forma, edad, nivel de ARMA 0..4, semilla).
+//   1 grano  · Imperio: rombo facetado dorado y cinta de plasma
+//   5 lanza  · Imperio: lanza larga con flujo interior
+//   4 globo  · Marchitos: orbe que tiembla con cola que serpentea y gotea
+//   3 espina · Brotes: espina afilada con estela que late en pulsos de savia
+//   2 rombo  · fichas de puntos
 render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+#include "res://shaders/vfx_comun.gdshaderinc"
 
 varying vec4 cus;
 varying vec4 col;
@@ -12,19 +20,76 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 p = UV * 2.0 - 1.0;
 	int f = int(cus.x + 0.5);
-	float d;
-	if (f == 2) {
-		d = abs(p.x) + abs(p.y);
-	} else if (f == 3 || f == 5) {
-		float w = mix(1.0, 0.15, UV.y);
-		d = max(abs(p.x) / max(w, 0.05), abs(p.y));
+	float edad = cus.y;
+	float nv = cus.z;
+	float sem = cus.w * 17.0;
+	vec2 p = UV * 2.0 - 1.0;
+	float y = UV.y;                       // 0 cola .. 1 cabeza
+	vec3 blanco = vec3(1.0, 0.97, 0.9);
+	vec3 c = vec3(0.0);
+	if (f == 2 || f == 0) {
+		float d = (f == 2) ? abs(p.x) + abs(p.y) : length(p);
+		c = col.rgb * exp(-d * d * 3.5) * 0.8 + blanco * exp(-d * d * 18.0) * 0.5;
+		c *= smoothstep(1.0, 0.85, d);
+		ALBEDO = c * col.a;
 	} else {
-		d = length(p);
+		// cabeza: el 35 % delantero · estela: el resto
+		float hc = 0.82;                  // centro de la cabeza
+		float hl = (f == 5) ? 0.3 : 0.17; // medio largo de la cabeza
+		float x = p.x;
+		float t = TIME * 14.0 + sem;
+		if (f == 4) {
+			// Marchitos: la cola serpentea
+			x += sin(y * 9.0 - TIME * 10.0 + sem) * 0.28 * (1.0 - y);
+		}
+		float hy = (y - hc) / hl;          // -1..1 dentro de la cabeza
+		float cabeza;
+		if (f == 1) {
+			cabeza = 1.0 - (abs(x) / 0.62 + abs(hy));            // rombo facetado
+		} else if (f == 3) {
+			float w = mix(0.75, 0.05, clamp(hy * 0.5 + 0.5, 0.0, 1.0));
+			cabeza = 1.0 - max(abs(x) / w, abs(hy));             // espina
+		} else if (f == 5) {
+			float w = mix(0.7, 0.08, clamp(hy * 0.5 + 0.5, 0.0, 1.0));
+			cabeza = 1.0 - max(abs(x) / w, abs(hy));             // lanza
+		} else {
+			float tiembla = vruido(vec2(atan(x, hy) * 2.0 + TIME * 6.0, sem)) * 0.25;
+			cabeza = 1.0 - length(vec2(x / 0.8, hy)) - tiembla;  // orbe
+		}
+		float cuerpo = smoothstep(0.0, 0.08, cabeza);
+		float nucleo = smoothstep(0.35, 0.7, cabeza);
+		// funda animada: vetas que corren hacia atrás por la cabeza
+		float vetas = 0.75 + 0.25 * sin(hy * 9.0 + t + x * 4.0);
+		vec3 cab = mix(col.rgb * 1.1 * vetas, blanco * 1.5, nucleo);
+		if (f == 1) {
+			// facetas: dos tonos según el lado
+			cab *= (x * hy > 0.0) ? 1.0 : 0.78;
+		}
+		// estela: cinta que se adelgaza; la erosión la deshilacha hacia el final
+		float largo = 0.55 + 0.1 * nv;     // más nivel, estela más larga
+		float ty = clamp((hc - y) / largo, 0.0, 1.0);    // 0 junto a la cabeza .. 1 final
+		float ancho = mix(0.55, 0.06, ty);
+		if (f == 3) ancho *= 0.7 + 0.3 * sin(y * 30.0 - TIME * 24.0);   // pulsos de savia
+		float n = vruido(vec2(x * 3.0 + sem, y * 8.0 - t * 0.5)) * 0.6 + vruido(vec2(x * 7.0, y * 16.0 - t)) * 0.4;
+		float cinta = (1.0 - abs(x) / ancho) + (n - 0.5) * 0.9 - ty * 0.7;
+		float est = smoothstep(0.0, 0.1, cinta) * step(y, hc) * (1.0 - ty);
+		vec3 cola = mix(col.rgb * 0.5, col.rgb * 1.1, smoothstep(0.1, 0.6, cinta)) + blanco * smoothstep(0.65, 0.95, cinta) * 0.6;
+		c = cab * cuerpo + cola * est * (0.75 + 0.1 * nv) * (1.0 - cuerpo);
+		// nivel 3+: filamentos a los lados de la estela; nivel 4: chispeo alrededor de la cabeza
+		if (nv >= 2.5) {
+			for (int s = -1; s <= 1; s += 2) {
+				float fx = p.x - float(s) * (0.55 + 0.1 * sin(y * 12.0 - TIME * 16.0 + sem));
+				float fil = smoothstep(0.12, 0.0, abs(fx)) * smoothstep(0.25, 0.75, y) * step(y, 0.95);
+				c += col.rgb * fil * 0.55;
+			}
+		}
+		if (nv >= 3.5) {
+			float r = length(vec2(p.x, hy * hl * 2.0));
+			float ch = smoothstep(0.62, 0.7, vruido(vec2(atan(p.x, hy) * 3.0, TIME * 8.0 + sem))) * smoothstep(1.0, 0.4, r) * (1.0 - cuerpo);
+			c += mix(col.rgb, blanco, 0.5) * ch * 0.9;
+		}
+		c *= smoothstep(1.0, 0.92, abs(p.x)) * smoothstep(0.0, 0.03, y) * smoothstep(1.0, 0.985, y);
+		ALBEDO = c * col.a * min(1.0, edad * 30.0 + 0.4);
 	}
-	float halo = exp(-d * d * 3.5);
-	float nucleo = exp(-d * d * 18.0);
-	vec3 c = col.rgb * halo * 0.75 + vec3(1.0, 0.95, 0.9) * nucleo * 0.5;
-	ALBEDO = c * col.a * smoothstep(1.0, 0.85, d);
 }

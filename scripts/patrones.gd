@@ -27,6 +27,7 @@ static func _n(juego, w: Dictionary, base: int) -> int:
 ## balas creadas (para las pruebas).
 static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dictionary) -> int:
 	var b: Balas = juego.balas
+	b.raza_actual = float(Balas.RAZA_IDX.get(faccion, 0.0))
 	var col := _color(juego, faccion, w)
 	var forma := int(w.get("f", 0))
 	var v := float(w.get("v", 160.0))

@@ -24,6 +24,7 @@ var items: Array = []                # {tipo, sub, pos, vel, t, nodo}
 var balas: Balas
 var rayos: Rayos
 var efectos: Efectos
+var particulas: Particulas
 var fondo: Fondo
 var hud
 var nivel: Dictionary = {}
@@ -66,6 +67,7 @@ var _suma_balas := 0.0
 var _cuadros := 0
 var _pool_relleno: Array = []
 var _relleno_cd := 0.0
+var _ultimo_relleno := ""
 # peligros de escenario
 var _nubes: Array = []               # {pos, vel, nodo}
 var _peligro_t := 0.0
@@ -112,6 +114,8 @@ func iniciar(cfg: Dictionary) -> void:
 	cargar_nivel(int(cfg.get("nivel", 1)))
 	if cfg.get("jefe", false):
 		saltar_a_jefe()
+	if cfg.has("vitrina"):
+		_armar_vitrina()
 
 
 func _armar_vista() -> void:
@@ -129,14 +133,14 @@ func _armar_vista() -> void:
 	env.background_color = Color(0.0, 0.0, 0.01)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.3, 0.32, 0.42)
-	env.ambient_light_energy = 0.7
+	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 6.0
 	env.glow_enabled = calidad >= Datos.MEDIA
 	env.glow_intensity = 0.8
 	env.glow_strength = 1.0
 	env.glow_bloom = 0.06
-	env.glow_hdr_threshold = 0.9
+	env.glow_hdr_threshold = 1.05
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.18
@@ -147,12 +151,12 @@ func _armar_vista() -> void:
 	var sol := DirectionalLight3D.new()
 	# luz clave cálida + contraluz de color que recorta la silueta contra el fondo
 	sol.rotation_degrees = Vector3(-50, -35, 0)
-	sol.light_energy = 1.05
+	sol.light_energy = 0.88
 	sol.light_color = Color(1.0, 0.95, 0.88)
 	mundo.add_child(sol)
 	var rel := DirectionalLight3D.new()
 	rel.rotation_degrees = Vector3(-20, 170, 0)
-	rel.light_energy = 0.9
+	rel.light_energy = 0.7
 	rel.light_color = Color(0.45, 0.6, 1.0)
 	mundo.add_child(rel)
 	camara = Camera3D.new()
@@ -175,7 +179,12 @@ func _armar_vista() -> void:
 	efectos.cantidad = [0.5, 0.8, 1.0][calidad]
 	efectos.tope = [140, 220, 300][calidad]
 	mundo.add_child(efectos)
+	particulas = Particulas.new()
+	particulas.cantidad = [0.6, 0.85, 1.0][calidad]
+	mundo.add_child(particulas)
+	efectos.part = particulas
 	rayos = Rayos.new()
+	rayos.part = particulas
 	mundo.add_child(rayos)
 	balas = Balas.new()
 	balas.juego = self
@@ -258,6 +267,7 @@ func cargar_nivel(n: int) -> void:
 	balas.vaciar()
 	rayos.vaciar()
 	efectos.vaciar()
+	particulas.vaciar()
 	estado = "oleadas"
 	t_nivel = 0.0
 	_ev_i = 0
@@ -338,19 +348,26 @@ func paso(dt: float) -> void:
 		fondo.paso(dt, Enemigo.SCROLL * (1.0 + final_t * 1.5))
 		_paso_final(dt)
 		efectos.paso(dt)
+		particulas.paso(dt)
 		return
 	fondo.paso(dt, Enemigo.SCROLL)
-	# director del nivel
-	if jefe_inter == null or jefe_inter.muerto:
-		if estado == "oleadas":
-			t_nivel += dt
-	_director(dt)
-	_medir_y_rellenar(dt)
-	_peligros(dt)
+	var vit := String(config.get("vitrina", ""))
+	if vit == "":
+		# director del nivel
+		if jefe_inter == null or jefe_inter.muerto:
+			if estado == "oleadas":
+				t_nivel += dt
+		_director(dt)
+		_medir_y_rellenar(dt)
+		_peligros(dt)
 	# jugadores
 	for j in jugadores:
 		var ent: Dictionary
-		if bot != null:
+		if vit != "":
+			var bt := float(config.get("bomba_t", -1.0))
+			ent = {"mover": Vector2(sin(t_total * 0.7) * 0.5, 0.0), "disparo": bool(config.get("fuego", true)),
+				"foco": bool(config.get("foco", false)), "furia": bt >= 0.0 and t_total >= bt and t_total < bt + 0.1}
+		elif bot != null:
 			ent = bot.decidir(self, j)
 		else:
 			ent = Entrada.leer(config["disps"][j.idx], jugadores.size() == 1)
@@ -394,6 +411,8 @@ func paso(dt: float) -> void:
 	_choques(dt)
 	_paso_items(dt)
 	efectos.paso(dt)
+	particulas.paso(dt)
+	_paso_vfx(dt)
 	_sacudida = maxf(0.0, _sacudida - dt * 25.0)
 	# todos fuera
 	var vivos := 0
@@ -461,7 +480,7 @@ func _lanzar_evento(ev: Dictionary) -> void:
 	if info.get("unico", false):
 		n = 1
 	var form: String = ev["form"]
-	var sep := float(ev.get("sep", 60.0))
+	var sep := float(ev.get("sep", 60.0)) * 1.7      # enemigos más grandes: formaciones más abiertas
 	var x0 := float(ev["x"]) * GR.ANCHO
 	var mov: Dictionary = ev["mov"]
 	for i in n:
@@ -489,7 +508,7 @@ func _lanzar_evento(ev: Dictionary) -> void:
 				m["y_real"] = float(m.get("y", 180.0)) + off.y * 0.5 + 40.0
 			"fijo":
 				p.y = -40.0 + off.y - 30.0
-		p.x = clampf(p.x, -300.0, GR.ANCHO + 300.0) if String(m.get("tipo", "")) in ["arco", "cruza"] else clampf(p.x, 24.0, GR.ANCHO - 24.0)
+		p.x = clampf(p.x, -300.0, GR.ANCHO + 300.0) if String(m.get("tipo", "")) in ["arco", "cruza"] else clampf(p.x, 50.0, GR.ANCHO - 50.0)
 		var e := Enemigo.crear(self, clave, p, m, bool(ev.get("elite", false)) and i == 0, hp_k)
 		_agregar(e)
 
@@ -565,14 +584,15 @@ func _choques(dt: float) -> void:
 				break
 
 
-func _pegar(q: Vector2, radio: float, dano: float, dueno: int, corr: float) -> bool:
+func _pegar(q: Vector2, radio: float, dano: float, dueno: int, corr: float, col := Color(1, 0.8, 0.4)) -> bool:
 	var c := clampi(int(q.x / (GR.ANCHO / COLS)), 0, COLS - 1)
 	for e in _cols[c]:
 		if e.toca(q, radio):
 			e.recibir(dano * fuerza, q, dueno, corr)
-			if randf() < 0.25 and efectos != null:
-				var col: Color = GR.UI_COLOR.get(jugadores[dueno].raza, Color.WHITE) if dueno >= 0 and dueno < jugadores.size() else Color.WHITE
-				efectos.impacto(q, col)
+			if dibujar and particulas != null and randf() < 0.6:
+				# impacto: gas y chispas del color del arma, más fuerte con más daño
+				particulas.impacto(q, Color(col, 1.0), clampf(0.6 + dano * 0.12, 0.6, 1.8), Vector2(0, 1))
+			if randf() < 0.25:
 				Sfx.play("impacto")
 			return true
 	return false
@@ -591,8 +611,14 @@ func _rayo_contra(r: Dictionary, e: Enemigo, dt: float) -> void:
 				return
 	if Rayos.distancia(r, e.pos) < e.r + ancho:
 		e.recibir(dano, e.pos, int(r["dueno"]), float(r.get("corr", 0.0)) * dt * 2.0)
-		if randf() < 0.2:
-			efectos.impacto(e.pos + Vector2(randf_range(-e.r, e.r) * 0.5, e.r * 0.5), r["color"])
+		# el rayo se corta en el blanco (el más cercano a la boca) y quema
+		var dd: float = maxf(0.0, (e.pos - (r["o"] as Vector2)).dot(Vector2.from_angle(r["ang"])) - e.r * 0.6)
+		if not r.has("golpe_t") or rayos.reloj - float(r["golpe_t"]) > 0.03 or dd < float(r["golpe_d"]):
+			r["golpe_t"] = rayos.reloj
+			r["golpe_d"] = dd
+		if dibujar and randf() < 0.35:
+			var pc: Vector2 = (r["o"] as Vector2) + Vector2.from_angle(r["ang"]) * dd
+			particulas.chispa(pc, Vector2.from_angle(float(r["ang"]) + PI + randf_range(-1.2, 1.2)) * randf_range(200, 380), randf_range(10, 20), r["color"], 0.18)
 
 
 func _golpe(j: Jugador) -> void:
@@ -943,6 +969,7 @@ func dibujar_todo() -> void:
 			(n.get_child(0) as Node3D).rotation = Vector3(0.6, float(it["t"]) * 3.0, 0.0)
 	balas.dibujar_todo()
 	rayos.dibujar()
+	particulas.dibujar()
 	if camara != null:
 		camara.position = _cam_base + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * _sacudida * 0.03
 	if hud != null:
@@ -1000,15 +1027,107 @@ func bomba(j: Jugador, kb: float) -> void:
 	var cs: Array = GR.COLOR[j.raza]
 	var c0: Color = cs[0]
 	var c1: Color = cs[1]
-	efectos.luz(j.pos, 380.0 * kb, c0, 0.6, 0.9)
-	for k in 14:
-		var a := TAU * k / 14.0
-		var p := j.pos + Vector2.from_angle(a) * 60.0
-		efectos.gas(p, 90.0 * kb, Color(c1, 0.8), c0, 0.8, 1.6, Vector2.from_angle(a) * 260.0 * kb, 1.0, 2.6, 0.75)
+	var tonos: Array = Propulsor.TONOS[j.raza]
+	# remolino de la raza: se abre desde la nave hasta cubrir la pantalla y se deshace
+	var nb := int(j.mejoras["bomba"])
+	var brazos: float = {"imperio": 6.0, "marchitos": 3.0, "brotes": 8.0}[j.raza]
+	_vfx_disco(j.pos, GR.ALTO * (0.9 + 0.12 * nb), tonos, brazos, 4.0 if j.raza != "marchitos" else 7.0, 1.8 + 0.2 * nb, 1.2)
+	if nb >= 2:
+		_vfx_disco(j.pos, GR.ALTO * 0.55, tonos, brazos + 2.0, -5.0, 1.2, 0.9)
+	for k in 16 + 4 * nb:
+		var a := TAU * k / (16.0 + 4.0 * nb)
+		particulas.gas(j.pos + Vector2.from_angle(a) * 50.0, 70.0 * kb, c0, 0.9, Vector2.from_angle(a) * 520.0 * kb, 1.0, 2.0)
+		particulas.chispa(j.pos, Vector2.from_angle(a + randf() * 0.2) * randf_range(500, 900), 50.0, c0.lerp(Color.WHITE, 0.4), 0.45)
+	efectos.luz(j.pos, 260.0 * kb, c0, 0.4, 0.8)
 	for k in 6:
-		efectos.gas(Vector2(randf_range(60, GR.ANCHO - 60), randf_range(80, GR.ALTO - 120)), 140.0 * kb, Color(c1, 0.6), c0, 0.5, 1.8, Vector2.ZERO, 1.0, 2.0, 0.55)
+		efectos.gas(Vector2(randf_range(60, GR.ANCHO - 60), randf_range(80, GR.ALTO - 120)), 140.0 * kb, Color(c1 * 0.4, 0.5), c0, 0.4, 1.8, Vector2.ZERO, 1.0, 2.0, 0.4)
 	camara_lenta(0.5)
 	vibrar(j, 1.0, 0.5)
+
+
+# ================================================================ vitrinas (revisión de efectos)
+
+func _armar_vitrina() -> void:
+	for j in jugadores:
+		for k in int(config.get("arma", 0)):
+			j.subir_mejora("arma")
+		for k in int(config.get("apoyo", 0)):
+			j.subir_mejora("apoyo")
+		j.pos = Vector2(GR.ANCHO * 0.5, 700)
+		j.invul = 0.0
+	if String(config["vitrina"]) == "armas":
+		# blancos que no mueren, para ver disparos, impactos y armas enemigas de cerca
+		var fac: String = nivel["fac"]
+		var P: Dictionary = Catalogo.PLANTEL[fac]
+		var claves: Array = [P["dron"], P["pesada"], P["satelite"], P["torreta"], P["dron"]]
+		for i in claves.size():
+			var e := Enemigo.crear(self, claves[i], Vector2(GR.ANCHO * (0.18 + 0.16 * i), -40), {"tipo": "entra", "y": 170.0 + (i % 2) * 70.0, "espera": 9999.0, "v": 120.0}, false, 1.0)
+			e.hpmax = 1e9
+			e.hp = 1e9
+			_agregar(e)
+		estado = "vitrina"
+	else:
+		var fac2 := String(config.get("vitrina_fac", "imperio"))
+		var jt := Enemigo.crear_jefe(self, "titan", fac2, 1)
+		jt.pos.y = jt._y_meta - 40.0 if config.get("entrada", true) == false else jt.pos.y
+		_agregar(jt)
+		jefe_actual = jt
+		estado = "jefe"
+		_t_jefe0 = t_total
+		var f := clampi(int(config.get("fase", 0)), 0, jt.fases.size() - 1)
+		if f > 0:
+			jt._empezar_fase(f)
+			jt.fase = f
+		for fi in jt.fases.size():
+			jt.fases[fi]["hp"] = 1e9 if fi == f else float(jt.fases[fi]["hp"])
+		jt.fase_hpmax = 1e9 * 1.0
+		jt.fase_hp = jt.fase_hpmax * 0.6 if f > 0 else jt.fase_hpmax
+		for fi in jt.fases.size():
+			jt.fases[fi]["t"] = 9999.0
+
+
+# ================================================================ efectos con malla propia
+
+var _vfx: Array = []               # {nodo, t, vida, tipo}
+static var _disco_mesh: PlaneMesh
+static var _mat_remolino: ShaderMaterial
+
+
+func _vfx_disco(p: Vector2, diametro_px: float, tonos: Array, brazos: float, torsion: float, vida: float, intensidad: float) -> void:
+	if not dibujar:
+		return
+	if _disco_mesh == null:
+		_disco_mesh = PlaneMesh.new()
+		_disco_mesh.size = Vector2(1, 1)
+		_mat_remolino = ShaderMaterial.new()
+		_mat_remolino.shader = load("res://shaders/vfx_remolino.gdshader")
+		_mat_remolino.render_priority = 2
+	var mi := MeshInstance3D.new()
+	mi.mesh = _disco_mesh
+	mi.material_override = _mat_remolino
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = GR.a3d(p, 1.5)
+	mi.scale = Vector3(diametro_px * GR.K, 1.0, diametro_px * GR.zs())
+	mi.set_instance_shader_parameter("c1", tonos[0])
+	mi.set_instance_shader_parameter("c2", tonos[1])
+	mi.set_instance_shader_parameter("c3", tonos[2])
+	mi.set_instance_shader_parameter("p", Vector4(0.0, brazos, torsion, intensidad))
+	mundo.add_child(mi)
+	_vfx.append({"nodo": mi, "t": 0.0, "vida": vida, "b": brazos, "tor": torsion, "int": intensidad})
+
+
+func _paso_vfx(dt: float) -> void:
+	var i := 0
+	while i < _vfx.size():
+		var v: Dictionary = _vfx[i]
+		v["t"] = float(v["t"]) + dt
+		var k := float(v["t"]) / float(v["vida"])
+		if k >= 1.0:
+			(v["nodo"] as Node).queue_free()
+			_vfx.remove_at(i)
+			continue
+		(v["nodo"] as MeshInstance3D).set_instance_shader_parameter("p", Vector4(k, v["b"], v["tor"], v["int"]))
+		i += 1
 
 
 # ================================================================ densidad y peligros
@@ -1035,12 +1154,19 @@ func _medir_y_rellenar(dt: float) -> void:
 		minimo = int(minimo / 2)
 	if activos < minimo and _relleno_cd <= 0.0 and not _pool_relleno.is_empty():
 		_relleno_cd = 1.1
+		# variedad: otra clase que la última, y la mitad de las veces entran por un lado
 		var clave: String = _pool_relleno[randi() % _pool_relleno.size()]
+		if clave == _ultimo_relleno and _pool_relleno.size() > 1:
+			clave = _pool_relleno[(_pool_relleno.find(clave) + 1 + randi() % (_pool_relleno.size() - 1)) % _pool_relleno.size()]
+		_ultimo_relleno = clave
+		var lado := 1 if randf() < 0.5 else -1
 		var forms := ["linea", "cuna", "v", "columna"]
-		var movs := [{"tipo": "baja", "v": 95.0}, {"tipo": "seno", "v": 80.0, "amp": 90.0}, {"tipo": "arco", "lado": 1 if randf() < 0.5 else -1, "v": 160.0},
-			{"tipo": "entra", "y": randf_range(120, 260), "espera": 4.0}]
-		_lanzar_evento({"e": clave, "n": 3 + randi() % 3, "form": forms[randi() % forms.size()], "x": randf_range(0.2, 0.8), "sep": 56.0,
-			"mov": movs[randi() % movs.size()]})
+		var movs := [{"tipo": "baja", "v": 95.0}, {"tipo": "seno", "v": 80.0, "amp": 90.0}, {"tipo": "arco", "lado": lado, "v": 170.0},
+			{"tipo": "entra", "y": randf_range(120, 260), "espera": 4.0}, {"tipo": "cruza", "lado": lado, "y": randf_range(110, 300), "v": 130.0},
+			{"tipo": "arco", "lado": -lado, "v": 190.0}]
+		var mv: Dictionary = movs[randi() % movs.size()]
+		_lanzar_evento({"e": clave, "n": 2 + randi() % 3, "form": forms[randi() % forms.size()], "x": randf_range(0.15, 0.85), "sep": 56.0,
+			"mov": mv})
 
 
 func _peligros(dt: float) -> void:
@@ -1106,12 +1232,12 @@ func _nueva_nube() -> void:
 		q.size = Vector2(2, 2)
 		mi.mesh = q
 		var m := ShaderMaterial.new()
-		m.shader = load("res://shaders/gas_bola.gdshader")
+		m.shader = load("res://shaders/nube_peligro.gdshader")
 		mi.material_override = m
-		var tinte: Color = (nivel["fondo"] as Dictionary).get("gas_b", Color(0.2, 0.2, 0.3))
-		mi.set_instance_shader_parameter("tinte", Color(tinte.lightened(0.25), 1.0))
-		mi.set_instance_shader_parameter("calor_color", tinte)
-		mi.set_instance_shader_parameter("estado", Vector4(0.35, randf(), 0.0, 0.8))
+		var neb: Array = fondo.arte.get("neb", [Color(0.3, 0.1, 0.4), Color(0.1, 0.3, 0.5), Color(0.2, 0.2, 0.2)])
+		mi.set_instance_shader_parameter("c_a", (neb[0] as Color) * 1.6)
+		mi.set_instance_shader_parameter("c_b", (neb[1] as Color).lerp(neb[2], 0.3) * 2.0)
+		mi.set_instance_shader_parameter("estado", Vector4(0.0, randf(), 0.0, 0.72))
 		mi.scale = Vector3.ONE * randf_range(9.0, 13.0)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		raiz_ent.add_child(mi)

@@ -55,6 +55,9 @@ class Pool:
 	var flag := PackedInt32Array()       # enemigas: 1 = ya rozada · jugador: perforaciones que le quedan
 	var due := PackedInt32Array()        # jugador: índice del jugador dueño · enemigas: color secundario
 	var col := PackedColorArray()
+	var ex := PackedFloat32Array()       # jugador: nivel de ARMA (dibujo) · enemigas: raza (dibujo)
+	var largo_k := 1.0                   # dibujo: largo extra (estela) y ancho extra
+	var ancho_k := 1.0
 
 	func _init(c: int) -> void:
 		cap = c
@@ -65,6 +68,7 @@ class Pool:
 		a1.resize(c); a2.resize(c); a3.resize(c); dmg.resize(c)
 		forma.resize(c); comp.resize(c); flag.resize(c); due.resize(c)
 		col.resize(c)
+		ex.resize(c)
 
 	func nueva() -> int:
 		if n >= cap:
@@ -73,7 +77,7 @@ class Pool:
 		n += 1
 		acc[i] = 0.0; giro[i] = 0.0; edad[i] = 0.0; vida[i] = 12.0
 		a1[i] = 0.0; a2[i] = 0.0; a3[i] = 0.0; dmg[i] = 1.0
-		comp[i] = 0; flag[i] = 0; due[i] = 0; forma[i] = 0
+		comp[i] = 0; flag[i] = 0; due[i] = 0; forma[i] = 0; ex[i] = 0.0
 		return i
 
 	func quitar(i: int) -> void:
@@ -85,6 +89,7 @@ class Pool:
 		a1[i] = a1[n]; a2[i] = a2[n]; a3[i] = a3[n]; dmg[i] = dmg[n]
 		forma[i] = forma[n]; comp[i] = comp[n]; flag[i] = flag[n]; due[i] = due[n]
 		col[i] = col[n]
+		ex[i] = ex[n]
 
 	func vaciar() -> void:
 		n = 0
@@ -97,6 +102,9 @@ var juego                              # Juego (sin tipo para evitar ciclos)
 var max_simultaneas := 0
 var tope_enemigas := MAX_ENEMIGAS       # se baja en calidad BAJA
 var vel_mult := 1.0                     # dificultad: velocidad de las balas enemigas
+var raza_actual := 0.0                  # quién dispara ahora (Patrones): 0 Imperio 1 Marchitos 2 Brotes 3 Custodios 4 Cristal
+var nivel_actual := 0.0                 # nivel de ARMA de quien dispara (dibujo de las balas del jugador)
+const RAZA_IDX := {"imperio": 0.0, "marchitos": 1.0, "brotes": 2.0, "custodios": 3.0, "cristal": 4.0}
 
 var _mm_ene: MultiMesh
 var _mm_jug: MultiMesh
@@ -110,6 +118,9 @@ var dibujar := true
 
 func _ready() -> void:
 	ene.vis_k = 1.5
+	ene.largo_k = 1.6
+	jug.largo_k = 2.8
+	jug.ancho_k = 2.1
 	_mm_jug = _crear_mm("res://shaders/bala_jugador.gdshader", MAX_JUGADOR, 1)
 	_mm_ene = _crear_mm("res://shaders/bala_enemiga.gdshader", MAX_ENEMIGAS, 3)
 	_mm_fic = _crear_mm("res://shaders/bala_jugador.gdshader", MAX_FICHAS, 2)
@@ -156,6 +167,7 @@ func enemiga(p: Vector2, v: Vector2, forma_: int, color: Color, radio := 5.0) ->
 	ene.forma[i] = forma_
 	ene.col[i] = color
 	ene.rad[i] = radio
+	ene.ex[i] = raza_actual
 	return i
 
 
@@ -173,6 +185,8 @@ func del_jugador(p: Vector2, v: Vector2, forma_: int, color: Color, radio: float
 	jug.due[i] = dueno
 	jug.flag[i] = perfora
 	jug.vida[i] = 2.5
+	jug.ex[i] = nivel_actual
+	jug.giro[i] = randf()                 # semilla del dibujo (el jugador no usa giro)
 	return i
 
 
@@ -357,7 +371,7 @@ func paso_jugador(dt: float, buscar: Callable, pegar: Callable) -> void:
 		if e > p.vida[i] or q.x < -40.0 or q.x > GR.ANCHO + 40.0 or q.y < -50.0 or q.y > GR.ALTO + 40.0:
 			p.quitar(i)
 			continue
-		if pegar.call(q, p.rad[i], p.dmg[i], p.due[i], p.acc[i]):
+		if pegar.call(q, p.rad[i], p.dmg[i], p.due[i], p.acc[i], p.col[i]):
 			p.flag[i] -= 1
 			if p.flag[i] <= 0:
 				p.quitar(i)
@@ -428,11 +442,11 @@ func _llenar(p: Pool, mm: MultiMesh, buf: PackedFloat32Array, _k: float) -> void
 		var f := p.forma[i]
 		var r := p.rad[i] * 2.0 * p.vis_k
 		var tam: Vector2 = TAM[f]
-		var w := r * tam.x
-		var l := r * tam.y
+		var w := r * tam.x * p.ancho_k
+		var l := r * tam.y * p.largo_k
 		var fx := 0.0
 		var fy := 1.0
-		if f != ORBE and f != GLOBO:
+		if p.largo_k > 1.0 or (f != ORBE and f != GLOBO):
 			var v := p.vel[i]
 			var s := v.length()
 			if s > 0.001:
@@ -447,6 +461,9 @@ func _llenar(p: Pool, mm: MultiMesh, buf: PackedFloat32Array, _k: float) -> void
 		buf[o] = -fy * k * w
 		buf[o + 1] = 0.0
 		buf[o + 2] = fx * k * l
+		if p.largo_k > 1.0:
+			# la cabeza va en la posición de la bala; la estela queda detrás
+			q -= Vector2(fx, fy) * l * (0.5 - 0.5 / p.largo_k)
 		var uu := (q.x - cx) / cy * th
 		var vv := -(q.y - cy) / cy * th
 		var dyy := minf(-sp + cp * vv, -0.02)
@@ -467,8 +484,8 @@ func _llenar(p: Pool, mm: MultiMesh, buf: PackedFloat32Array, _k: float) -> void
 		buf[o + 15] = c.a
 		buf[o + 16] = float(f)
 		buf[o + 17] = p.edad[i]
-		buf[o + 18] = 0.0
-		buf[o + 19] = 0.0
+		buf[o + 18] = p.ex[i]
+		buf[o + 19] = p.giro[i] if p.largo_k > 1.0 else 0.0
 	mm.buffer = buf
 	mm.visible_instance_count = n
 

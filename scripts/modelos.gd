@@ -247,11 +247,9 @@ static func respaldo(clave: String) -> Node3D:
 	var acento: Material = pal["acento"]
 	var luz: Material = pal["luz"]
 	if clave == "asteroide":
-		var roca := _mat(Color(0.34, 0.31, 0.28), 0.0, 0.95)
-		var m := _esfera(0.5, 6)
-		_add(r, m, roca, Vector3.ZERO, Vector3(randf() * 90, randf() * 90, 0), Vector3(1.0, 0.7, 0.85))
-		_add(r, _esfera(0.28, 5), roca, Vector3(0.3, 0.05, 0.15), Vector3(30, 10, 0))
-		_add(r, _esfera(0.22, 5), roca, Vector3(-0.28, 0.0, -0.2))
+		# roca facetada con cráteres y vetas minerales (malla propia, ver roca_malla)
+		_add(r, roca_malla(1 + randi() % 3), roca_material(1.0), Vector3.ZERO, Vector3(randf() * 360, randf() * 360, randf() * 360),
+			Vector3(1.0, randf_range(0.65, 0.85), randf_range(0.75, 0.95)))
 		return r
 	if clave.ends_with("_dron") or clave == "enredadera_semilla_mini":
 		_add(r, _esfera(0.32, 4), casco, Vector3.ZERO, Vector3(0, 45, 0), Vector3(1, 0.5, 1.5))
@@ -383,3 +381,69 @@ static func toberas(clave: String, maximo := 4) -> Array:
 		out = [Vector3(0, 0, 0.45)]
 	_toberas[clave] = out
 	return out
+
+
+# ================================================================ rocas
+
+static var _rocas := {}
+static var _mat_roca := {}
+
+## Roca procedural: icosfera desplazada por ruido (forma irregular, cráteres, facetas) con color
+## por vértice (vetas y grietas oscuras). Lado mayor ~1. Tres variantes en caché.
+static func roca_malla(variante: int) -> ArrayMesh:
+	if _rocas.has(variante):
+		return _rocas[variante]
+	var ruido := FastNoiseLite.new()
+	ruido.seed = variante * 977
+	ruido.frequency = 1.4
+	ruido.fractal_octaves = 4
+	var crater := FastNoiseLite.new()
+	crater.seed = variante * 31 + 5
+	crater.noise_type = FastNoiseLite.TYPE_CELLULAR
+	crater.frequency = 2.2
+	var esf := SphereMesh.new()
+	esf.radius = 0.5
+	esf.height = 1.0
+	esf.radial_segments = 28
+	esf.rings = 14
+	var arr := esf.get_mesh_arrays()
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var cols := PackedColorArray()
+	cols.resize(vs.size())
+	for i in vs.size():
+		var v := vs[i]
+		var d := v.normalized()
+		var n := ruido.get_noise_3dv(d * 1.3)
+		var c := crater.get_noise_3dv(d * 1.5)
+		var hueco := smoothstep(-0.2, -0.75, c) * 0.12
+		var radio := 0.5 * (1.0 + n * 0.45 - hueco)
+		vs[i] = d * radio
+		var oscuro := clampf(0.55 + n * 0.6 - hueco * 3.0, 0.2, 1.0)
+		var veta := smoothstep(0.35, 0.5, ruido.get_noise_3dv(d * 4.0 + Vector3(9, 0, 0)))
+		cols[i] = Color(oscuro, oscuro * 0.95, oscuro * 0.9).lerp(Color(0.55, 0.42, 0.3), veta * 0.5)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_COLOR] = cols
+	var st := SurfaceTool.new()
+	var m0 := ArrayMesh.new()
+	m0.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	st.create_from(m0, 0)
+	st.deindex()
+	st.generate_normals()             # caras planas: se leen las facetas
+	var m := st.commit()
+	_rocas[variante] = m
+	return m
+
+
+static func roca_material(brillo: float) -> StandardMaterial3D:
+	if _mat_roca.has(brillo):
+		return _mat_roca[brillo]
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = Color(0.5, 0.46, 0.42) * brillo
+	m.roughness = 0.88
+	m.metallic = 0.1
+	m.rim_enabled = true
+	m.rim = 0.35
+	m.rim_tint = 0.6
+	_mat_roca[brillo] = m
+	return m

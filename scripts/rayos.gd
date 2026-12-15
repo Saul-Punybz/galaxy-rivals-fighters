@@ -13,6 +13,8 @@ var lista: Array = []
 var _nodos: Array = []
 var _mat: ShaderMaterial
 var _quad: QuadMesh
+var part: Particulas                  # bocas encendidas y quemaduras en el punto de contacto
+var reloj := 0.0
 
 
 func _ready() -> void:
@@ -38,6 +40,7 @@ func activo(r: Dictionary) -> bool:
 
 
 func paso(dt: float) -> void:
+	reloj += dt
 	var i := 0
 	while i < lista.size():
 		var r: Dictionary = lista[i]
@@ -106,6 +109,20 @@ func dibujar() -> void:
 			ancho *= clampf(vida, 0.3, 1.0)
 		var a2: Vector2 = r["o"]
 		largo = GR.recortar(a2, f, largo)
+		# rayo del jugador que pega: se corta en el blanco y deja una quemadura
+		var pega := on and r.has("golpe_t") and reloj - float(r["golpe_t"]) < 0.06
+		if pega:
+			largo = minf(largo, float(r["golpe_d"]))
+		if part != null:
+			var c0: Color = r["color"]
+			var w0: float = float(r["ancho"])
+			if on:
+				part.marca(a2, w0 * 3.2 + 14.0, c0, 1.0)
+				if pega:
+					part.marca(a2 + f * largo, w0 * 3.0 + 22.0, c0, 1.0, Particulas.ASCUA)
+			elif r["enemigo"]:
+				var k0 := clampf(float(r["t"]) / maxf(float(r["aviso"]), 0.01), 0.0, 1.0)
+				part.marca(a2, (w0 * 3.0 + 16.0) * (0.4 + 0.6 * k0), c0, k0)
 		var o := GR.a3d(a2, 0.0)
 		var fin := GR.a3d(a2 + f * largo, 0.0)
 		var bz := fin - o
@@ -113,4 +130,6 @@ func dibujar() -> void:
 		mi.transform = Transform3D(Basis(bx, Vector3.UP, bz), o)
 		var c: Color = r["color"]
 		mi.set_instance_shader_parameter("color", c)
-		mi.set_instance_shader_parameter("estado", Vector4(1.0 if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if r["enemigo"] else 0.6), 0.0, 0.0))
+		if not r.has("sem"):
+			r["sem"] = randf()
+		mi.set_instance_shader_parameter("estado", Vector4(1.0 if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if r["enemigo"] else 0.75), largo, r["sem"]))

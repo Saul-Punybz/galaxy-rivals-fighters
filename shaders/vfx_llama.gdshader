@@ -36,9 +36,11 @@ void fragment() {
 	if (forma <= 0.001) discard;
 	// volumen: la cara que mira a la cámara es más caliente
 	float frente = abs(dot(normalize(NORMAL), normalize(VIEW)));
-	float calor = clamp(m * 2.2 * frente + (1.0 - a) * 0.4, 0.0, 1.0);
-	vec3 c = mix(c_borde.rgb, c_funda.rgb, smoothstep(0.05, 0.35, calor));
-	c = mix(c, c_nucleo.rgb * 1.6, smoothstep(0.55, 0.95, calor));
+	float calor = clamp(m * 1.3 * frente * (1.0 - a * 0.7), 0.0, 1.0);
+	vec3 c = mix(c_borde.rgb * 0.8, c_funda.rgb, smoothstep(0.08, 0.45, calor));
+	c = mix(c, c_nucleo.rgb * 1.3, smoothstep(0.72, 1.0, calor));
+	// vetas que fluyen dentro de la llama
+	c *= 0.65 + 0.6 * smoothstep(0.35, 0.75, n2);
 	// el borde de la erosión brilla un poco (línea definida)
 	float linea = smoothstep(aa * 2.5, aa, m) * forma;
 	c += c_funda.rgb * linea * 0.8;
@@ -47,5 +49,5 @@ void fragment() {
 		float gota = smoothstep(0.62, 0.7, vruido_per(vec2(UV.x * 5.0, a * 4.0 - t * 1.2), 5.0)) * smoothstep(0.4, 0.9, a);
 		c += c_funda.rgb * gota * 0.6;
 	}
-	ALBEDO = c * forma * p.x * smoothstep(0.0, 0.08, a + 0.02);
+	ALBEDO = c * forma * p.x * 0.8 * smoothstep(0.0, 0.08, a + 0.02);
 }

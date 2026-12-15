@@ -106,17 +106,16 @@ func _jugador(p: Jugador, v: Dictionary, i: int, n: int, campo: Rect2) -> void:
 	var alfa := 0.25 if not p.vivo else 0.92
 	# puntos: grandes y finos; con un jugador, arriba al centro
 	var txt := _miles(int(v["puntos"]))
-	var tam := int(46 * k)
+	var tam := int(34 * k)
 	if n == 1:
-		draw_string(fino, Vector2(campo.position.x, campo.position.y + m + tam * 0.8), txt, HORIZONTAL_ALIGNMENT_CENTER, campo.size.x, tam, Color(Estilo.TINTA, alfa))
+		# en la esquina: el centro de arriba es de los enemigos y del jefe
+		draw_string(fino, Vector2(cx, campo.position.y + m + tam * 0.8), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color(Estilo.TINTA, alfa * 0.9))
 	else:
 		var al := HORIZONTAL_ALIGNMENT_LEFT if izq else HORIZONTAL_ALIGNMENT_RIGHT
 		var x0 := cx if izq else cx - 420.0 * k
 		draw_string(fino, Vector2(x0, campo.position.y + m + tam * 0.8), txt, al, 420.0 * k, tam, Color(c.lerp(Estilo.TINTA, 0.6), alfa))
 	# vidas (rombos pequeños) y capas de escudo (aros), arriba en la esquina
-	var y := campo.position.y + m + 10.0 * k
-	if n > 1:
-		y += tam + 6.0 * k
+	var y := campo.position.y + m + tam + 6.0 * k
 	var paso := 22.0 * k
 	var pul := 1.0 + float(v["vidas_t"]) * 0.8
 	for l in p.vidas:
@@ -220,14 +219,17 @@ func _icono(tipo: String, o: Vector2, s: float, c: Color) -> void:
 
 func _barra_jefe(j: Enemigo, campo: Rect2) -> void:
 	var k := clampf(campo.size.y / 900.0, 0.6, 1.6)
-	var w := campo.size.x * 0.46
+	# barra fina pegada al borde de arriba; nombre a su izquierda y tiempo a su derecha, en la
+	# misma línea: el jefe queda debajo, sin nada encima
+	var w := campo.size.x * 0.4
 	var x := campo.position.x + (campo.size.x - w) * 0.5
-	var y := campo.position.y + 96.0 * k
+	var y := campo.position.y + 12.0 * k
 	var c: Color = GR.COLOR.get(j.fac, GR.COLOR["imperio"])[0]
-	draw_string(Estilo.titulo(), Vector2(x, y - 10.0 * k), j.nombre, HORIZONTAL_ALIGNMENT_LEFT, w * 0.7, int(22 * k), Color(Estilo.TINTA, 0.9))
+	var fs := int(18 * k)
+	draw_string(Estilo.titulo(), Vector2(x - 14.0 * k - 300.0 * k, y + fs * 0.35), j.nombre, HORIZONTAL_ALIGNMENT_RIGHT, 300.0 * k, fs, Color(Estilo.TINTA, 0.9))
 	if j.invul < 50.0:
 		var resto := maxf(0.0, j.tiempo_fase() - j.fase_t)
-		draw_string(Estilo.fino(), Vector2(x, y - 10.0 * k), "%.0f" % resto, HORIZONTAL_ALIGNMENT_RIGHT, w, int(20 * k), Color(Estilo.TINTA, 0.7))
+		draw_string(Estilo.fino(), Vector2(x + w + 14.0 * k, y + fs * 0.35), "%.0f" % resto, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(Estilo.TINTA, 0.7))
 	# segmentos finos, uno por fase, proporcionales a su vida
 	var total := 0.0
 	for f in j.fases:
