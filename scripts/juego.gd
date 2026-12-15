@@ -10,9 +10,11 @@ signal pausa_pedida
 signal final_terminado
 
 const DIFICULTAD := {
-	"asistido": {"dens": 0.55, "vel": 0.8, "cad": 0.7},
-	"normal": {"dens": 1.0, "vel": 1.0, "cad": 1.0},
-	"duro": {"dens": 1.35, "vel": 1.18, "cad": 1.2},
+	# vel: velocidad de las balas enemigas · apuntadas: tope de balas apuntadas al jugador por segundo
+	# fuerza: multiplicador del daño del jugador · jefe: vida de los jefes
+	"asistido": {"dens": 0.55, "vel": 0.36, "cad": 0.6, "minimo": 4, "vidas": 7, "apuntadas": 4.0, "fuerza": 2.2, "jefe": 2.5},
+	"normal": {"dens": 0.85, "vel": 0.47, "cad": 0.85, "minimo": 7, "vidas": 5, "apuntadas": 9.0, "fuerza": 1.7, "jefe": 4.4},
+	"duro": {"dens": 1.1, "vel": 0.95, "cad": 1.2, "minimo": 9, "vidas": 3, "apuntadas": 40.0, "fuerza": 1.15, "jefe": 7.0},
 }
 
 var config: Dictionary = {}          # {naves: [..], disps: [..], dificultad, nivel}
@@ -29,6 +31,11 @@ var num := 1
 var dificultad := "normal"
 var dens := 1.0
 var dens_extra := 1.0
+var fuerza := 1.0
+var _t_jefe0 := 0.0
+var t_jefe := 0.0                    # lo que tardó en caer el jefe del nivel                    # daño del jugador según dificultad
+var _apuntadas := 0.0                # balas apuntadas recientes (tope por segundo)
+var _lento_t := 0.0                  # cámara lenta breve (jefe muerto, bomba)
 var vel_k := 1.0
 var cad_k := 1.0
 var hp_k := 1.0
@@ -52,6 +59,20 @@ var bajas_nivel := 0
 var roces_nivel := 0
 var _desde_nucleo := 0
 var errores: Array = []
+# medidas de densidad (para --auto) y relleno de oleadas
+var max_vacio := 0.0                 # máximo de segundos sin enemigos en pantalla en las oleadas
+var _vacio_t := 0.0
+var _suma_balas := 0.0
+var _cuadros := 0
+var _pool_relleno: Array = []
+var _relleno_cd := 0.0
+# peligros de escenario
+var _nubes: Array = []               # {pos, vel, nodo}
+var _peligro_t := 0.0
+var viento := 0.0
+var _viento_t := 0.0
+var _viento_aviso := 0.0
+var _viento_dir := 1.0
 var pausado := false
 var manual := false                  # el paso lo da main (modo rápido)
 var mundo: Node3D
@@ -72,10 +93,18 @@ func iniciar(cfg: Dictionary) -> void:
 	dificultad = String(cfg.get("dificultad", "normal"))
 	invencible = bool(cfg.get("invencible", false))
 	calidad = int(cfg.get("calidad", Datos.calidad))
+	# el campo ocupa toda la ventana: su ancho sale del aspecto de la pantalla
+	if cfg.get("campo_fijo", false):
+		GR.fijar_campo(630.0 / 840.0)
+	else:
+		var vs := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1600, 900)
+		GR.fijar_campo(vs.x / maxf(vs.y, 1.0))
 	_armar_vista()
 	for i in (cfg["naves"] as Array).size():
 		var j := Jugador.new(self, i, cfg["naves"][i])
 		j.asistido = dificultad == "asistido"
+		j.vidas_max = int(DIFICULTAD[dificultad]["vidas"])
+		j.vidas = j.vidas_max
 		var n: int = (cfg["naves"] as Array).size()
 		j.pos = Vector2(GR.ANCHO * (i + 1) / (n + 1), 760)
 		jugadores.append(j)
@@ -99,35 +128,42 @@ func _armar_vista() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.0, 0.0, 0.01)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.32, 0.33, 0.4)
-	env.ambient_light_energy = 0.9
+	env.ambient_light_color = Color(0.3, 0.32, 0.42)
+	env.ambient_light_energy = 0.7
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 6.0
 	env.glow_enabled = calidad >= Datos.MEDIA
-	env.glow_intensity = 0.55
-	env.glow_bloom = 0.04
-	env.glow_hdr_threshold = 1.0
+	env.glow_intensity = 0.8
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.06
+	env.glow_hdr_threshold = 0.9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.18
+	env.adjustment_contrast = 1.06
 	var we := WorldEnvironment.new()
 	we.environment = env
 	mundo.add_child(we)
 	var sol := DirectionalLight3D.new()
-	sol.rotation_degrees = Vector3(-55, -30, 0)
-	sol.light_energy = 1.3
-	sol.light_color = Color(1.0, 0.96, 0.9)
+	# luz clave cálida + contraluz de color que recorta la silueta contra el fondo
+	sol.rotation_degrees = Vector3(-50, -35, 0)
+	sol.light_energy = 1.05
+	sol.light_color = Color(1.0, 0.95, 0.88)
 	mundo.add_child(sol)
 	var rel := DirectionalLight3D.new()
-	rel.rotation_degrees = Vector3(-30, 150, 0)
-	rel.light_energy = 0.35
-	rel.light_color = Color(0.6, 0.7, 1.0)
+	rel.rotation_degrees = Vector3(-20, 170, 0)
+	rel.light_energy = 0.9
+	rel.light_color = Color(0.45, 0.6, 1.0)
 	mundo.add_child(rel)
 	camara = Camera3D.new()
-	camara.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camara.keep_aspect = Camera3D.KEEP_WIDTH
-	camara.size = GR.ANCHO * GR.K
+	camara.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camara.keep_aspect = Camera3D.KEEP_HEIGHT
+	camara.fov = GR.FOV
 	camara.rotation_degrees = Vector3(-GR.PITCH, 0, 0)
-	var adelante := Vector3(0, -sin(deg_to_rad(GR.PITCH)), -cos(deg_to_rad(GR.PITCH)))
-	camara.position = -adelante * 80.0
-	camara.near = 1.0
-	camara.far = 300.0
+	GR.a3d(Vector2.ZERO)
+	camara.position = GR.cam_pos
+	camara.near = 2.0
+	camara.far = 600.0
 	_cam_base = camara.position
 	mundo.add_child(camara)
 	fondo = Fondo.new()
@@ -160,19 +196,20 @@ func _armar_vista() -> void:
 
 
 func _tam_vista() -> Vector2i:
-	var k: float = [0.75, 1.0, 1.35][calidad]
+	var k: float = [0.62, 0.85, 1.1][calidad]
 	return Vector2i(int(GR.ANCHO * k), int(GR.ALTO * k))
 
 
-## Campo 3:4 centrado; el resto para los paneles. Se rehace al cambiar el tamaño de la ventana.
+## El campo llena la ventana (mismo aspecto); si la ventana cambia de forma a mitad de partida
+## queda centrado sin deformarse.
 func rect_campo() -> Rect2:
 	var s := size
 	if s.x <= 0 or s.y <= 0:
 		s = Vector2(1600, 900)
-	var alto := s.y - 24.0
+	var alto := s.y
 	var ancho := alto * GR.ANCHO / GR.ALTO
-	if ancho > s.x * 0.62:
-		ancho = s.x * 0.62
+	if ancho > s.x:
+		ancho = s.x
 		alto = ancho * GR.ALTO / GR.ANCHO
 	return Rect2((s.x - ancho) * 0.5, (s.y - alto) * 0.5, ancho, alto)
 
@@ -195,11 +232,15 @@ func cargar_nivel(n: int) -> void:
 	nivel = Niveles.nivel(num, raza_j1)
 	var d: Dictionary = DIFICULTAD[dificultad]
 	var curva := float(num - 1) / float(Niveles.TOTAL - 1)
-	dens = float(d["dens"]) * lerpf(1.1, 1.6, curva)
-	vel_k = float(d["vel"]) * lerpf(0.95, 1.15, curva)
-	cad_k = float(d["cad"]) * lerpf(1.2, 1.6, curva)
-	hp_k = lerpf(1.0, 1.9, curva)
+	dens = float(d["dens"]) * lerpf(0.9, 1.45, curva)
+	vel_k = float(d["vel"]) * lerpf(0.9, 1.2, curva)
+	cad_k = float(d["cad"]) * lerpf(0.9, 1.45, curva)
+	hp_k = lerpf(0.75, 1.5, curva)
+	if dificultad == "asistido":
+		dens = float(d["dens"]) * lerpf(0.9, 1.1, curva)
+		cad_k = float(d["cad"]) * lerpf(0.9, 1.1, curva)
 	balas.vel_mult = vel_k
+	fuerza = float(d["fuerza"])
 	for e in enemigos:
 		e.quitar_nodo()
 	enemigos.clear()
@@ -222,6 +263,27 @@ func cargar_nivel(n: int) -> void:
 	for j in jugadores:
 		j.roces = 0
 		j.injertos_tomados = 0
+		j.golpes_nivel = 0
+		j.bombas_nivel = 0
+		j.cadena_max = 0
+	max_vacio = 0.0
+	_vacio_t = 0.0
+	_suma_balas = 0.0
+	_cuadros = 0
+	_relleno_cd = 0.0
+	_pool_relleno.clear()
+	for ev in nivel["eventos"]:
+		var info: Dictionary = Catalogo.ENEMIGOS.get(ev["e"], {})
+		if not info.is_empty() and String(info.get("clase", "nave")) == "nave" and not info.get("unico", false) and not _pool_relleno.has(ev["e"]):
+			_pool_relleno.append(ev["e"])
+	for nb in _nubes:
+		if is_instance_valid(nb["nodo"]):
+			nb["nodo"].queue_free()
+	_nubes.clear()
+	_peligro_t = 3.0
+	viento = 0.0
+	_viento_t = 0.0
+	_viento_aviso = 0.0
 	fondo.armar(nivel["fondo"], num)
 	Sfx.musica(num)
 
@@ -260,6 +322,10 @@ func paso(dt: float) -> void:
 	if _impacto > 0.0:
 		_impacto -= dt
 		return
+	if _lento_t > 0.0:
+		_lento_t -= dt
+		dt *= 0.4
+	_apuntadas = maxf(0.0, _apuntadas - dt * float(DIFICULTAD[dificultad]["apuntadas"]))
 	t_total += dt
 	if estado == "final":
 		fondo.paso(dt, Enemigo.SCROLL * (1.0 + final_t * 1.5))
@@ -272,6 +338,8 @@ func paso(dt: float) -> void:
 		if estado == "oleadas":
 			t_nivel += dt
 	_director(dt)
+	_medir_y_rellenar(dt)
+	_peligros(dt)
 	# jugadores
 	for j in jugadores:
 		var ent: Dictionary
@@ -279,6 +347,8 @@ func paso(dt: float) -> void:
 			ent = bot.decidir(self, j)
 		else:
 			ent = Entrada.leer(config["disps"][j.idx], jugadores.size() == 1)
+		if viento != 0.0:
+			ent["delta"] = Vector2(viento * dt * 0.55, 0)
 		j.paso(dt, ent)
 	# enemigos
 	var i := 0
@@ -352,6 +422,7 @@ func _director(dt: float) -> void:
 			_aviso_t -= dt
 			if _aviso_t <= 0.0:
 				estado = "jefe"
+				_t_jefe0 = t_total
 				jefe_actual = Enemigo.crear_jefe(self, nivel["jefe"]["clave"], nivel["jefe"]["fac"], int(nivel["acto"]))
 				_escalar_jefe(jefe_actual)
 				_agregar(jefe_actual)
@@ -359,11 +430,12 @@ func _director(dt: float) -> void:
 			_fin_t -= dt
 			if _fin_t <= 0.0:
 				estado = "terminado"
+				dar_medallas()
 				nivel_terminado.emit(resumen())
 
 
 func _escalar_jefe(e: Enemigo) -> void:
-	var k := lerpf(1.8, 2.4, float(num - 1) / 11.0) * (0.7 if dificultad == "asistido" else 1.0)
+	var k := lerpf(0.7, 1.6, float(num - 1) / 11.0) * float(DIFICULTAD[dificultad]["jefe"])
 	for f in e.fases:
 		f["hp"] = float(f["hp"]) * k
 	e.hpmax *= k
@@ -481,7 +553,7 @@ func _choques(dt: float) -> void:
 		if not j.vivo or j.invul > 0.0:
 			continue
 		for e in enemigos:
-			if not e.jefe and e.clase() == "nave" and e.toca(j.pos, j.hitbox()):
+			if not e.jefe and e.clase() in ["nave", "roca"] and e.toca(j.pos, j.hitbox()):
 				_golpe(j)
 				break
 
@@ -490,7 +562,7 @@ func _pegar(q: Vector2, radio: float, dano: float, dueno: int, corr: float) -> b
 	var c := clampi(int(q.x / (GR.ANCHO / COLS)), 0, COLS - 1)
 	for e in _cols[c]:
 		if e.toca(q, radio):
-			e.recibir(dano, q, dueno, corr)
+			e.recibir(dano * fuerza, q, dueno, corr)
 			if randf() < 0.25 and efectos != null:
 				var col: Color = GR.UI_COLOR.get(jugadores[dueno].raza, Color.WHITE) if dueno >= 0 and dueno < jugadores.size() else Color.WHITE
 				efectos.impacto(q, col)
@@ -502,7 +574,7 @@ func _pegar(q: Vector2, radio: float, dano: float, dueno: int, corr: float) -> b
 func _rayo_contra(r: Dictionary, e: Enemigo, dt: float) -> void:
 	if e.muerto or e.muriendo >= 0.0 or (e.jefe and e.invul > 50.0):
 		return
-	var dano := float(r["dps"]) * dt
+	var dano := float(r["dps"]) * dt * fuerza
 	var ancho := float(r["ancho"])
 	for pz in e.piezas:
 		if pz["viva"]:
@@ -520,6 +592,7 @@ func _golpe(j: Jugador) -> void:
 	var res := j.golpear()
 	if res == "nada":
 		return
+	vibrar(j, 0.8 if res in ["vida", "fuera"] else 0.4, 0.3)
 	if res in ["vida", "fuera", "injerto"]:
 		balas.cancelar(j.pos, 140.0, false)
 
@@ -546,12 +619,16 @@ func enemigo_muerto(e: Enemigo, dueno: int) -> void:
 				balas.jug.comp[bi] = Balas.BUSCA
 				balas.jug.a1[bi] = 7.0
 				balas.jug.a2[bi] = 7.0
-	# botín
+	# botín: los asteroides se rompen en fichas; el resto suelta mejoras
+	if e.clave == "asteroide":
+		for k in 10:
+			balas.ficha(e.pos + Vector2(randf_range(-20, 20), randf_range(-20, 20)))
+		return
 	if e.elite:
 		_soltar("injerto", e.pos, e.tipo_injerto())
-		_soltar("nucleo", e.pos + Vector2(20, 0))
-	elif randf() < 0.07 or _desde_nucleo >= 28:
-		_soltar("nucleo", e.pos)
+		_soltar("mejora", e.pos + Vector2(20, 0), _mejora_al_azar())
+	elif randf() < 0.11 or _desde_nucleo >= 14:
+		_soltar("mejora", e.pos, _mejora_al_azar())
 	# Marchitos: a veces se levantan
 	if e.fac == "marchitos" and e.reanimable and e.clave != "despojo" and randf() < 0.25:
 		_cola_reanimar.append({"pos": e.pos, "t": 0.9})
@@ -564,7 +641,7 @@ func pieza_destruida(e: Enemigo, pz: Dictionary, dueno: int) -> void:
 	sacudir(6.0)
 	if dueno >= 0 and dueno < jugadores.size():
 		jugadores[dueno].sumar(5000)
-	_soltar("nucleo", p)
+	_soltar("mejora", p, _mejora_al_azar())
 	if randf() < 0.5:
 		_soltar("injerto", p, e.tipo_injerto())
 
@@ -586,13 +663,14 @@ func _jefe_vencido(e: Enemigo) -> void:
 	balas.cancelar()
 	rayos.vaciar(true)
 	if e == jefe_inter:
-		_soltar("nucleo", e.pos)
+		_soltar("mejora", e.pos, _mejora_al_azar())
 		_soltar("injerto", e.pos + Vector2(30, 0), e.tipo_injerto())
 		var caidos := jugadores.filter(func(x) -> bool: return not x.vivo)
 		if not caidos.is_empty() and jugadores.size() > 1:
 			_soltar("chispa", e.pos + Vector2(-30, 0))
 		jefe_inter = null
 	elif e == jefe_actual:
+		t_jefe = t_total - _t_jefe0
 		estado = "fin"
 		_fin_t = 3.5
 		jefe_actual = null
@@ -629,6 +707,30 @@ func corroer_todos(cargas: int, dueno: int) -> void:
 
 func sonar_disparo_enemigo(_fac: String) -> void:
 	Sfx.play("tiro_enemigo")
+
+
+## Cuántas balas apuntadas al jugador se pueden disparar ahora (tope por segundo según dificultad)
+func cupo_apuntado(n: int) -> int:
+	var tope := float(DIFICULTAD[dificultad]["apuntadas"]) * 1.2
+	var libre := int(tope - _apuntadas)
+	var m := clampi(n, 0, maxi(libre, 0))
+	_apuntadas += m
+	return m
+
+
+func camara_lenta(t: float) -> void:
+	_lento_t = maxf(_lento_t, t)
+
+
+func vibrar(j: Jugador, fuerte: float, t: float) -> void:
+	var d: String = (config.get("disps", []) as Array)[j.idx] if j.idx < (config.get("disps", []) as Array).size() else ""
+	var pads: Array = []
+	if d.begins_with("pad:"):
+		pads.append(int(d.substr(4)))
+	elif jugadores.size() == 1 and 0 in Input.get_connected_joypads():
+		pads.append(0)
+	for p in pads:
+		Input.start_joy_vibration(p, fuerte * 0.6, fuerte, t)
 
 
 func pausa_impacto(t: float) -> void:
@@ -684,6 +786,9 @@ func enemigo_cercano_excepto(p: Vector2, maxd: float, excl: Array) -> Dictionary
 
 func _soltar(tipo: String, p: Vector2, sub := "") -> void:
 	if tipo == "nucleo":
+		tipo = "mejora"
+		sub = "arma"
+	if tipo == "mejora":
 		_desde_nucleo = 0
 	var it := {"tipo": tipo, "sub": sub, "pos": p, "vel": Vector2(randf_range(-40, 40), -90), "t": 0.0, "nodo": null}
 	if raiz_ent != null:
@@ -699,6 +804,35 @@ func _soltar(tipo: String, p: Vector2, sub := "") -> void:
 			c = Jugador.INJERTO_COLOR.get(sub, Color.WHITE)
 		elif tipo == "chispa":
 			c = Color(0.7, 0.95, 1.0)
+		elif tipo == "mejora":
+			# forma y color por tipo: ARMA punta, APOYO trío, ESCUDO aro, BOMBA esfera
+			c = Jugador.MEJORA_COLOR.get(sub, Color.WHITE)
+			match sub:
+				"arma":
+					var pr := PrismMesh.new()
+					pr.size = Vector3(0.9, 1.0, 0.4)
+					mi.mesh = pr
+				"apoyo":
+					var es := SphereMesh.new()
+					es.radius = 0.24
+					es.height = 0.48
+					mi.mesh = es
+					for k in 2:
+						var m2 := MeshInstance3D.new()
+						m2.mesh = es
+						m2.position = Vector3(0.42 * (1 if k == 0 else -1), 0, 0.3)
+						m2.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
+						mi.add_child(m2)
+				"escudo":
+					var to := TorusMesh.new()
+					to.inner_radius = 0.32
+					to.outer_radius = 0.5
+					mi.mesh = to
+				"bomba":
+					var sb := SphereMesh.new()
+					sb.radius = 0.42
+					sb.height = 0.84
+					mi.mesh = sb
 		mi.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if tipo == "injerto":
@@ -716,7 +850,7 @@ func _soltar(tipo: String, p: Vector2, sub := "") -> void:
 		halo.material_override = hm
 		halo.set_instance_shader_parameter("tinte", c)
 		halo.set_instance_shader_parameter("estado", Vector4(0.1, randf(), 1, 0.45))
-		halo.scale = Vector3.ONE * (1.2 if tipo == "nucleo" else 1.7)
+		halo.scale = Vector3.ONE * (1.4 if tipo == "mejora" else 1.7)
 		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		raiz.add_child(halo)
 		raiz_ent.add_child(raiz)
@@ -730,6 +864,16 @@ func _paso_items(dt: float) -> void:
 		var it: Dictionary = items[i]
 		it["t"] = float(it["t"]) + dt
 		var v: Vector2 = it["vel"]
+		if it.get("flota", false):
+			# mejora perdida: queda flotando un momento y se apaga
+			v = Vector2.ZERO
+			if float(it["t"]) > 4.5:
+				if is_instance_valid(it["nodo"]):
+					it["nodo"].queue_free()
+				items.remove_at(i)
+				continue
+			if is_instance_valid(it["nodo"]) and float(it["t"]) > 3.0:
+				(it["nodo"] as Node3D).visible = fmod(float(it["t"]), 0.2) < 0.12
 		v.y = minf(v.y + 140.0 * dt, 70.0)
 		v.x *= 0.98
 		var p: Vector2 = it["pos"]
@@ -767,6 +911,8 @@ func _recoger(j: Jugador, it: Dictionary) -> void:
 	match String(it["tipo"]):
 		"nucleo":
 			j.subir_potencia()
+		"mejora":
+			j.subir_mejora(String(it["sub"]))
 		"injerto":
 			j.tomar_injerto(it["sub"])
 		"chispa":
@@ -799,14 +945,178 @@ func dibujar_todo() -> void:
 func resumen() -> Dictionary:
 	var r := {"nivel": num, "jugadores": []}
 	for j in jugadores:
-		r["jugadores"].append({"nave": j.nave, "raza": j.raza, "puntos": j.puntos, "roces": j.roces, "injertos": j.injertos_tomados, "vivo": j.vivo})
+		r["jugadores"].append({"nave": j.nave, "raza": j.raza, "puntos": j.puntos, "roces": j.roces, "injertos": j.injertos_tomados, "vivo": j.vivo,
+			"sin_golpe": j.golpes_nivel == 0, "sin_bomba": j.bombas_nivel == 0, "cadena": j.cadena_max})
+	r["max_vacio"] = max_vacio
+	r["t_jefe"] = t_jefe
+	r["balas_media"] = _suma_balas / maxf(_cuadros, 1)
 	return r
+
+
+## Medallas al terminar el nivel: puntos extra por no recibir golpes y por no usar bomba.
+func dar_medallas() -> void:
+	for j in jugadores:
+		if not j.vivo:
+			continue
+		if j.golpes_nivel == 0:
+			j.puntos += 20000 * num
+		if j.bombas_nivel == 0:
+			j.puntos += 10000 * num
+
+
+func _mejora_al_azar() -> String:
+	var x := randf()
+	if x < 0.34:
+		return "arma"
+	if x < 0.56:
+		return "apoyo"
+	if x < 0.78:
+		return "escudo"
+	return "bomba"
+
+
+## Mejora que se cae al perder una vida: flota quieta unos segundos para recuperarla.
+func soltar_mejora(tipo: String, p: Vector2) -> void:
+	_soltar("mejora", Vector2(clampf(p.x, 30, GR.ANCHO - 30), clampf(p.y, 60, GR.ALTO - 60)), tipo)
+	items[items.size() - 1]["flota"] = true
+
+
+## Bomba: borra las balas enemigas (en fichas), daña todo en pantalla y deja gas de la raza.
+func bomba(j: Jugador, kb: float) -> void:
+	balas.cancelar()
+	rayos.vaciar(true)
+	var dano := 70.0 * kb
+	for e in enemigos:
+		if e.muerto or e.muriendo >= 0.0 or e.pos.y < -30.0:
+			continue
+		e.recibir(dano * (0.35 if e.jefe else 1.0), e.pos, j.idx, 0.0, true)
+	var cs: Array = GR.COLOR[j.raza]
+	var c0: Color = cs[0]
+	var c1: Color = cs[1]
+	efectos.luz(j.pos, 380.0 * kb, c0, 0.6, 0.9)
+	for k in 14:
+		var a := TAU * k / 14.0
+		var p := j.pos + Vector2.from_angle(a) * 60.0
+		efectos.gas(p, 90.0 * kb, Color(c1, 0.8), c0, 0.8, 1.6, Vector2.from_angle(a) * 260.0 * kb, 1.0, 2.6, 0.75)
+	for k in 6:
+		efectos.gas(Vector2(randf_range(60, GR.ANCHO - 60), randf_range(80, GR.ALTO - 120)), 140.0 * kb, Color(c1, 0.6), c0, 0.5, 1.8, Vector2.ZERO, 1.0, 2.0, 0.55)
+	camara_lenta(0.5)
+	vibrar(j, 1.0, 0.5)
+
+
+# ================================================================ densidad y peligros
+
+func _medir_y_rellenar(dt: float) -> void:
+	_suma_balas += balas.ene.n
+	_cuadros += 1
+	if estado != "oleadas" or t_nivel < 4.0 or t_nivel >= float(nivel["largo"]):
+		_vacio_t = 0.0
+		return
+	var activos := 0
+	for e in enemigos:
+		if not e.jefe and e.clase() != "roca" and e.pos.y > -10.0 and e.pos.y < GR.ALTO:
+			activos += 1
+	if activos == 0 and (jefe_inter == null or jefe_inter.muerto):
+		_vacio_t += dt
+		max_vacio = maxf(max_vacio, _vacio_t)
+	else:
+		_vacio_t = 0.0
+	# relleno: si la pantalla se queda floja, entra otra formación chica
+	_relleno_cd -= dt
+	var minimo := int(DIFICULTAD[dificultad]["minimo"])
+	if jefe_inter != null and not jefe_inter.muerto:
+		minimo = int(minimo / 2)
+	if activos < minimo and _relleno_cd <= 0.0 and not _pool_relleno.is_empty():
+		_relleno_cd = 1.1
+		var clave: String = _pool_relleno[randi() % _pool_relleno.size()]
+		var forms := ["linea", "cuna", "v", "columna"]
+		var movs := [{"tipo": "baja", "v": 95.0}, {"tipo": "seno", "v": 80.0, "amp": 90.0}, {"tipo": "arco", "lado": 1 if randf() < 0.5 else -1, "v": 160.0},
+			{"tipo": "entra", "y": randf_range(120, 260), "espera": 4.0}]
+		_lanzar_evento({"e": clave, "n": 3 + randi() % 3, "form": forms[randi() % forms.size()], "x": randf_range(0.2, 0.8), "sep": 56.0,
+			"mov": movs[randi() % movs.size()]})
+
+
+func _peligros(dt: float) -> void:
+	var lista: Array = nivel.get("peligros", [])
+	if lista.is_empty() or estado in ["fin", "terminado", "final"]:
+		viento = 0.0
+		return
+	_peligro_t -= dt
+	if _peligro_t <= 0.0:
+		_peligro_t = randf_range(5.0, 8.0)
+		var tipo: String = lista[randi() % lista.size()]
+		match tipo:
+			"asteroides":
+				for k in 1 + randi() % 3:
+					var a := Enemigo.crear(self, "asteroide", Vector2(randf_range(40, GR.ANCHO - 40), -40.0 - k * 70.0),
+						{"tipo": "baja", "v": randf_range(60, 110)}, false, hp_k)
+					_agregar(a)
+			"gas":
+				if _nubes.size() < 3:
+					_nueva_nube()
+			"tormenta":
+				if _viento_t <= 0.0 and _viento_aviso <= 0.0:
+					_viento_aviso = 1.6
+					_viento_dir = -1.0 if randf() < 0.5 else 1.0
+	# nubes de gas: tapan naves y fondo, nunca las balas (las balas se dibujan encima)
+	var i := 0
+	while i < _nubes.size():
+		var nb: Dictionary = _nubes[i]
+		nb["pos"] = (nb["pos"] as Vector2) + (nb["vel"] as Vector2) * dt
+		if is_instance_valid(nb["nodo"]):
+			(nb["nodo"] as Node3D).position = GR.a3d(nb["pos"], 5.0)
+		if (nb["pos"] as Vector2).y > GR.ALTO + 200.0:
+			if is_instance_valid(nb["nodo"]):
+				nb["nodo"].queue_free()
+			_nubes.remove_at(i)
+			continue
+		i += 1
+	# tormenta: aviso con estelas de gas y luego viento lateral que empuja balas y naves
+	if _viento_aviso > 0.0:
+		_viento_aviso -= dt
+		if randf() < 0.5:
+			efectos.gas(Vector2(-20.0 if _viento_dir > 0 else GR.ANCHO + 20.0, randf_range(40, GR.ALTO - 40)), 50.0,
+				Color(0.6, 0.65, 0.8, 0.5), Color(0.8, 0.85, 1.0), 0.0, 1.2, Vector2(_viento_dir * 420.0, 0), 2.0, 1.5, 0.35)
+		if _viento_aviso <= 0.0:
+			_viento_t = 4.5
+	if _viento_t > 0.0:
+		_viento_t -= dt
+		viento = _viento_dir * 95.0 * minf(1.0, _viento_t)
+		for b in balas.ene.n:
+			balas.ene.pos[b].x += viento * dt
+		if randf() < 0.6:
+			efectos.gas(Vector2(-20.0 if _viento_dir > 0 else GR.ANCHO + 20.0, randf_range(40, GR.ALTO - 40)), 60.0,
+				Color(0.55, 0.6, 0.78, 0.45), Color(0.8, 0.85, 1.0), 0.0, 1.4, Vector2(_viento_dir * 520.0, 0), 2.0, 1.6, 0.3)
+	else:
+		viento = 0.0
+
+
+func _nueva_nube() -> void:
+	var nb := {"pos": Vector2(randf_range(80, GR.ANCHO - 80), -180.0), "vel": Vector2(randf_range(-12, 12), randf_range(45, 70)), "nodo": null}
+	if raiz_ent != null:
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(2, 2)
+		mi.mesh = q
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/gas_bola.gdshader")
+		mi.material_override = m
+		var tinte: Color = (nivel["fondo"] as Dictionary).get("gas_b", Color(0.2, 0.2, 0.3))
+		mi.set_instance_shader_parameter("tinte", Color(tinte.lightened(0.25), 1.0))
+		mi.set_instance_shader_parameter("calor_color", tinte)
+		mi.set_instance_shader_parameter("estado", Vector4(0.35, randf(), 0.0, 0.8))
+		mi.scale = Vector3.ONE * randf_range(9.0, 13.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		raiz_ent.add_child(mi)
+		nb["nodo"] = mi
+	_nubes.append(nb)
+
 
 
 func continuar_partida() -> void:
 	for j in jugadores:
 		j.vivo = true
-		j.vidas = Jugador.VIDAS
+		j.vidas = j.vidas_max
 		j.invul = 3.0
 		j.puntos = 0
 		j.pos = Vector2(GR.ANCHO * (j.idx + 1) / (jugadores.size() + 1), 760)

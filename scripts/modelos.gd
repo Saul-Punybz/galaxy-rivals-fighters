@@ -246,6 +246,13 @@ static func respaldo(clave: String) -> Node3D:
 	var casco: Material = pal["casco"]
 	var acento: Material = pal["acento"]
 	var luz: Material = pal["luz"]
+	if clave == "asteroide":
+		var roca := _mat(Color(0.34, 0.31, 0.28), 0.0, 0.95)
+		var m := _esfera(0.5, 6)
+		_add(r, m, roca, Vector3.ZERO, Vector3(randf() * 90, randf() * 90, 0), Vector3(1.0, 0.7, 0.85))
+		_add(r, _esfera(0.28, 5), roca, Vector3(0.3, 0.05, 0.15), Vector3(30, 10, 0))
+		_add(r, _esfera(0.22, 5), roca, Vector3(-0.28, 0.0, -0.2))
+		return r
 	if clave.ends_with("_dron") or clave == "enredadera_semilla_mini":
 		_add(r, _esfera(0.32, 4), casco, Vector3.ZERO, Vector3(0, 45, 0), Vector3(1, 0.5, 1.5))
 		_add(r, _caja(1.0, 0.06, 0.22), acento, Vector3(0, 0, 0.1))

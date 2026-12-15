@@ -1,16 +1,37 @@
 class_name GR
 extends RefCounted
-## Constantes comunes de Galactic Rivals · Fighters: medidas del campo, paso del campo lógico (2D)
+## Constantes comunes de Galaxy Rivals: Fighters: medidas del campo, paso del campo lógico (2D)
 ## al mundo 3D, colores de facción y el orden de rivales de la campaña.
 ##
 ## Campo lógico: 630 x 840 unidades ("px"), origen arriba a la izquierda, y crece hacia abajo.
 ## Mundo 3D: plano XZ, la cámara mira casi en vertical (inclinada PITCH grados); el frente de los
 ## modelos es -Z (arriba en pantalla).
 
-const ANCHO := 630.0
+## El ancho del campo se adapta al aspecto de la pantalla (16:9 en la Mac = 1493); el alto es fijo.
+static var ANCHO := 630.0
 const ALTO := 840.0
 const K := 0.05                       # unidades del mundo por px lógico (en X)
-const PITCH := 78.0                   # inclinación de la cámara (grados desde la horizontal)
+const PITCH := 68.0                   # inclinación de la cámara (grados desde la horizontal)
+const FOV := 17.0                     # campo de visión vertical de la cámara en perspectiva
+## Cámara en perspectiva: un punto lógico (x, y) a la altura h se coloca exactamente sobre el
+## rayo que pasa por su sitio en pantalla, así la jugada se lee sin distorsión.
+static var cam_pos := Vector3.ZERO
+static var _th := 0.0                 # tan(FOV/2)
+static var _sp := 0.0
+static var _cp := 0.0
+
+
+static func fijar_campo(aspecto: float) -> void:
+	ANCHO = clampf(ALTO * aspecto, 470.0, 1700.0)
+	_preparar_camara()
+
+
+static func _preparar_camara() -> void:
+	_th = tan(deg_to_rad(FOV * 0.5))
+	_sp = sin(deg_to_rad(PITCH))
+	_cp = cos(deg_to_rad(PITCH))
+	var d := ALTO * K * 0.5 / _th
+	cam_pos = Vector3(0, d * _sp, d * _cp)
 const PASO := 1.0 / 60.0              # la lógica corre a 60 Hz fijo
 
 const IMPERIO := "imperio"
@@ -30,6 +51,7 @@ const COLOR := {
 	BROTES: [Color(1.0, 0.16, 0.14), Color(1.0, 0.38, 0.62)],
 	"custodios": [Color(0.15, 1.0, 0.55), Color(0.05, 0.75, 0.45)],
 	"cristal": [Color(0.35, 0.68, 1.0), Color(0.62, 0.86, 1.0)],
+	"roca": [Color(0.78, 0.72, 0.62), Color(0.5, 0.45, 0.4)],
 }
 const UI_COLOR := {IMPERIO: Color(1.0, 0.72, 0.25), MARCHITOS: Color(0.70, 0.40, 1.0), BROTES: Color(1.0, 0.32, 0.45)}
 
@@ -44,8 +66,29 @@ static func zs() -> float:
 
 
 static func a3d(p: Vector2, h := 0.0) -> Vector3:
-	# un punto a la altura h se corre en Z para caer en el mismo sitio de la pantalla
-	return Vector3((p.x - ANCHO * 0.5) * K, h, (p.y - ALTO * 0.5) * zs() + h / tan(deg_to_rad(PITCH)))
+	if _th == 0.0:
+		_preparar_camara()
+	var u := (p.x - ANCHO * 0.5) / (ALTO * 0.5) * _th
+	var v := -(p.y - ALTO * 0.5) / (ALTO * 0.5) * _th
+	var dy := -_sp + _cp * v
+	if dy > -0.02:
+		dy = -0.02
+	var t := (h - cam_pos.y) / dy
+	return Vector3(u * t, h, cam_pos.z + (-_cp - _sp * v) * t)
+
+
+## Recorta un segmento (origen, dirección, largo) para que no se salga mucho del campo
+static func recortar(a: Vector2, f: Vector2, largo: float, margen := 120.0) -> float:
+	var l := largo
+	if f.y < -0.001:
+		l = minf(l, (a.y + margen) / -f.y)
+	elif f.y > 0.001:
+		l = minf(l, (ALTO + margen - a.y) / f.y)
+	if f.x < -0.001:
+		l = minf(l, (a.x + margen) / -f.x)
+	elif f.x > 0.001:
+		l = minf(l, (ANCHO + margen - a.x) / f.x)
+	return maxf(l, 0.0)
 
 
 static func dentro(p: Vector2, margen := 0.0) -> bool:

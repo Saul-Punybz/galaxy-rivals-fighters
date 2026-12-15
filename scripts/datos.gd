@@ -15,6 +15,8 @@ static var calidad := MEDIA
 static var pantalla_completa := false
 static var vol_efectos := 0.8
 static var vol_musica := 0.5
+static var ultima_nave := "heraldo"
+static var ultima_dificultad := "normal"
 static var ruta_records := RECORDS       # las pruebas usan otra ruta
 
 
@@ -26,6 +28,8 @@ static func cargar_opciones() -> void:
 		pantalla_completa = bool(c.get_value("video", "pantalla_completa", false))
 		vol_efectos = float(c.get_value("audio", "efectos", 0.8))
 		vol_musica = float(c.get_value("audio", "musica", 0.5))
+		ultima_nave = String(c.get_value("juego", "nave", "heraldo"))
+		ultima_dificultad = String(c.get_value("juego", "dificultad", "normal"))
 	Sfx.volumen_efectos = vol_efectos
 	Sfx.volumen_musica = vol_musica
 
@@ -36,6 +40,8 @@ static func guardar_opciones() -> void:
 	c.set_value("video", "pantalla_completa", pantalla_completa)
 	c.set_value("audio", "efectos", vol_efectos)
 	c.set_value("audio", "musica", vol_musica)
+	c.set_value("juego", "nave", ultima_nave)
+	c.set_value("juego", "dificultad", ultima_dificultad)
 	c.save(OPCIONES)
 
 

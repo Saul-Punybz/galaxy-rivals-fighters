@@ -70,6 +70,7 @@ static func nivel(n: int, raza_j1: String) -> Dictionary:
 				d["inter"] = {"t": 58.0, "clave": "corona_inter", "fac": "custodios"}
 				d["jefe"] = {"clave": "singularidad", "fac": "cristal"}
 	d["debut"] = _debut(d)
+	d["peligros"] = PELIGROS[n - 1]
 	return d
 
 
@@ -88,6 +89,13 @@ static func _debut(d: Dictionary) -> String:
 		10: return "custodios_esquirla"
 		11: return "cristal_prisma"
 		_: return "gravedad"
+
+
+## Peligros de escenario por nivel: asteroides destruibles (sueltan fichas), nubes de gas que
+## tapan naves (no balas) y tormentas de viento que empujan balas y naves.
+const PELIGROS := [["asteroides"], ["gas"], ["tormenta", "asteroides"], ["asteroides", "gas"],
+	["gas"], ["asteroides", "tormenta"], ["gas", "tormenta"], ["asteroides", "gas", "tormenta"],
+	["asteroides"], ["gas"], ["tormenta", "gas"], ["gas", "tormenta", "asteroides"]]
 
 
 static func _ev(t: float, e: String, n: int, form: String, x: float, mov: Dictionary, elite := false, sep := 60.0) -> Dictionary:

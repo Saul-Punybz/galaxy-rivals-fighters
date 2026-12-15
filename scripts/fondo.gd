@@ -39,6 +39,10 @@ func armar(d: Dictionary, num: int) -> void:
 	_cielo.set_shader_parameter("gas_b", d.get("gas_b", Color(0.03, 0.1, 0.2)))
 	_cielo.set_shader_parameter("semilla", float(num) * 3.7)
 	_cielo.set_shader_parameter("escala_u", 0.75)
+	# color con dirección de arte por nivel (más vivo que antes, pero por debajo de las balas)
+	_cielo.set_shader_parameter("brillo", 0.68)
+	_cielo.set_shader_parameter("satura", 1.15)
+	_cielo.set_shader_parameter("gas", 0.85)
 	_cielo.render_priority = -10
 	q.material_override = _cielo
 	q.position = Vector3(0, -60, 0)
@@ -154,7 +158,7 @@ func _planeta(tipo: String, luna: bool) -> void:
 	m.shader = load("res://shaders/planet.gdshader")
 	m.set_shader_parameter("seed", randf() * 9.0 + 1.0)
 	m.set_shader_parameter("to_sun", Vector3(-0.6, 0.6, -0.4))
-	m.set_shader_parameter("dim", 0.2)
+	m.set_shader_parameter("dim", 0.6)
 	m.set_shader_parameter("ice", Color(0.45, 0.48, 0.55))
 	match tipo:
 		"roca":
@@ -177,7 +181,7 @@ func _planeta(tipo: String, luna: bool) -> void:
 			m.set_shader_parameter("land_high", Color(0.1, 0.16, 0.13))
 			m.set_shader_parameter("city_amount", 0.0)
 	mi.material_override = m
-	var tam := randf_range(6.0, 8.5)
+	var tam := randf_range(13.0, 18.0)
 	mi.scale = Vector3.ONE * tam
 	var lado := -1.0 if randf() < 0.5 else 1.0
 	mi.position = Vector3(lado * randf_range(9, 13), -38, -GR.ALTO * GR.zs() * 0.55)

@@ -420,6 +420,7 @@ func morir_jefe() -> void:
 	muriendo = 0.0
 	invul = 99.0
 	juego.pausa_impacto(0.18)
+	juego.camara_lenta(1.2)
 	juego.sacudir(14.0)
 	Sfx.play("boom_grande")
 	for p in piezas:

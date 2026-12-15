@@ -25,12 +25,16 @@ void fragment() {
 	} else {
 		d = length(p);
 	}
+	// cuerpo nítido en el 70 % interior; por fuera, halo suave del color de la facción
+	float halo_d = d;
+	d = d / 0.7;
 	float aa = max(fwidth(d), 0.02);
 	float nucleo = 1.0 - smoothstep(0.30, 0.52, d);
-	vec3 c = mix(col.rgb * 1.15, vec3(1.0, 0.98, 0.95), nucleo);
-	float borde = smoothstep(0.74, 0.78, d);
-	c = mix(c, col.rgb * 0.18, borde);
+	vec3 c = mix(col.rgb * 1.4, vec3(1.6, 1.57, 1.5), nucleo);
+	float borde = smoothstep(0.76, 0.8, d);
+	c = mix(c, col.rgb * 0.25, borde);
 	float a = 1.0 - smoothstep(1.0 - aa * 1.5, 1.0, d);
-	ALBEDO = c;
-	ALPHA = a * col.a;
+	float h = (1.0 - smoothstep(0.7, 1.0, halo_d)) * 0.5 * (1.0 - a);
+	ALBEDO = mix(col.rgb * 1.3, c, a);
+	ALPHA = max(a, h) * col.a;
 }

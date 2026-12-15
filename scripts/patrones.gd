@@ -36,7 +36,7 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 	var hechas := 0
 	match String(w["p"]):
 		"apuntado":
-			var n := _n(juego, w, 3)
+			var n: int = juego.cupo_apuntado(_n(juego, w, 3))
 			var ab := deg_to_rad(float(w.get("ab", 30.0)))
 			for k in n:
 				var a := a_obj + (0.0 if n == 1 else lerpf(-ab * 0.5, ab * 0.5, float(k) / (n - 1)))
@@ -137,8 +137,8 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 			est["rayo"] = ry
 			hechas += 1
 		"rafaga":
-			var n := _n(juego, w, 6)
 			var lin := int(w.get("lineas", 1))
+			var n: int = juego.cupo_apuntado(_n(juego, w, 6) * lin) / lin
 			var ab := deg_to_rad(float(w.get("ab", 20.0)))
 			for l in lin:
 				var a := a_obj + (0.0 if lin == 1 else lerpf(-ab * 0.5, ab * 0.5, float(l) / (lin - 1)))

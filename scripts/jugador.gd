@@ -1,6 +1,7 @@
 class_name Jugador
 extends RefCounted
-## Una nave jugable con sus armas, foco, potencia (1..5), furia, pasiva e injerto.
+## Una nave jugable con sus armas, foco, 4 mejoras (ARMA, APOYO, ESCUDO, BOMBA; 0..4), bomba con
+## recarga (la superarma de la raza), pasiva e injerto. `furia` es el medidor de la bomba (0..100).
 ## Seis naves, dos por raza (ligera y pesada):
 ##   Imperio:   Heraldo (cañones dorados · foco Lanza Solar · escudo de cristal)
 ##              Catedral (láser de carga al soltar + láseres finos · foco rayo ancho · 4 Chispas)
@@ -10,12 +11,12 @@ extends RefCounted
 ##              Gran Tronco (triples ráfagas desde el casco · foco convergen · vainas que revientan · se cura)
 
 const NAVES := {
-	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 3.5, "tam": 2.4, "escudo": 1, "recarga": 12.0},
-	"catedral": {"raza": "imperio", "vel": 205.0, "foco": 96.0, "hit": 4.6, "tam": 3.5, "escudo": 2, "recarga": 10.0},
-	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 3.0, "tam": 2.4, "escudo": 0, "recarga": 0.0},
-	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 4.2, "tam": 3.4, "escudo": 0, "recarga": 0.0},
-	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 2.5, "tam": 2.1, "escudo": 0, "recarga": 0.0},
-	"tronco": {"raza": "brotes", "vel": 225.0, "foco": 102.0, "hit": 4.2, "tam": 3.4, "escudo": 0, "recarga": 15.0},
+	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 2.6, "tam": 3.7, "escudo": 1, "recarga": 12.0},
+	"catedral": {"raza": "imperio", "vel": 205.0, "foco": 96.0, "hit": 3.4, "tam": 5.0, "escudo": 2, "recarga": 10.0},
+	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 2.3, "tam": 3.7, "escudo": 0, "recarga": 14.0},
+	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 3.1, "tam": 4.9, "escudo": 0, "recarga": 14.0},
+	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 1.9, "tam": 3.5, "escudo": 0, "recarga": 14.0},
+	"tronco": {"raza": "brotes", "vel": 225.0, "foco": 102.0, "hit": 3.1, "tam": 4.9, "escudo": 0, "recarga": 15.0},
 }
 const NOMBRES := {"heraldo": "HERALDO", "catedral": "CATEDRAL", "carronero": "CARROÑERO", "osario": "OSARIO", "semilla": "SEMILLA", "tronco": "GRAN TRONCO"}
 const POR_RAZA := {"imperio": ["heraldo", "catedral"], "marchitos": ["carronero", "osario"], "brotes": ["semilla", "tronco"]}
@@ -24,6 +25,12 @@ const INJERTOS := ["solar", "marchito", "brote", "jade", "cristal"]
 const INJERTO_NOMBRE := {"solar": "INJERTO SOLAR", "marchito": "INJERTO MARCHITO", "brote": "INJERTO BROTE", "jade": "INJERTO DE JADE", "cristal": "INJERTO DE CRISTAL"}
 const INJERTO_COLOR := {"solar": Color(1.0, 0.72, 0.25), "marchito": Color(0.68, 0.3, 1.0), "brote": Color(1.0, 0.3, 0.45),
 	"jade": Color(0.15, 1.0, 0.55), "cristal": Color(0.4, 0.75, 1.0)}
+const MEJORAS := ["arma", "apoyo", "escudo", "bomba"]
+const MEJORA_MAX := 4
+const MEJORA_COLOR := {"arma": Color(1.0, 0.42, 0.12), "apoyo": Color(0.35, 1.0, 0.55), "escudo": Color(0.45, 0.8, 1.0), "bomba": Color(1.0, 0.92, 0.3)}
+const ESCUDO_COLOR := {"imperio": Color(0.5, 0.85, 1.0), "marchitos": Color(0.92, 0.86, 0.72), "brotes": Color(1.0, 0.55, 0.7)}
+const BOMBA_BASE := 28.0          # segundos de recarga de la bomba sin mejora
+const ESC := 1.55                 # escala de las bocas y del tamaño de los disparos (naves grandes)
 const ROCE_R := 22.0
 const VIDAS := 3
 
@@ -34,9 +41,24 @@ var raza := "imperio"
 var cfg: Dictionary
 var pos := Vector2(315, 760)
 var vidas := VIDAS
+var vidas_max := VIDAS
+var _extra_sig := 250000          # puntos para la próxima vida extra
+var _mv := Vector2.ZERO
+var _alabeo := 0.0
 var vivo := true                  # false = sin vidas (fuera de la partida)
-var potencia := 1
-var furia := 0.0
+var mejoras := {"arma": 0, "apoyo": 0, "escudo": 0, "bomba": 0}
+## nivel del arma principal 1..5 (= 1 + mejora ARMA)
+var potencia: int:
+	get:
+		return 1 + int(mejoras["arma"])
+	set(v):
+		mejoras["arma"] = clampi(v - 1, 0, MEJORA_MAX)
+var furia := 100.0                # medidor de la bomba: empieza cargada
+var golpes_nivel := 0             # medallas: sin golpe / sin bomba
+var bombas_nivel := 0
+var cadena := 0                   # destrucciones encadenadas
+var cadena_t := 0.0
+var cadena_max := 0
 var puntos := 0
 var mult := 1.0
 var roces := 0
@@ -85,11 +107,19 @@ func _init(j, i: int, nave_: String) -> void:
 	nave = nave_
 	cfg = NAVES[nave]
 	raza = cfg["raza"]
-	escudo = int(cfg["escudo"])
+	escudo = escudo_max()
 
 
 func hitbox() -> float:
 	return float(cfg["hit"])
+
+
+func escudo_max() -> int:
+	return maxi(1, int(cfg["escudo"])) + int(mejoras["escudo"])
+
+
+func recarga_bomba() -> float:
+	return BOMBA_BASE - 3.0 * float(mejoras["bomba"])
 
 
 func color() -> Color:
@@ -143,14 +173,14 @@ func crear_nodo(padre: Node3D) -> void:
 	# escudo de cristal / savia: burbuja tenue
 	_escudo_vis = MeshInstance3D.new()
 	var es := SphereMesh.new()
-	es.radius = float(cfg["tam"]) * 0.62
+	es.radius = float(cfg["tam"]) * 0.58
 	es.height = es.radius * 2.0
 	es.radial_segments = 16
 	es.rings = 8
 	_escudo_vis.mesh = es
 	var em := ShaderMaterial.new()
 	em.shader = load("res://shaders/escudo.gdshader")
-	em.set_shader_parameter("color", Color(0.5, 0.85, 1.0) if raza == "imperio" else Color(1.0, 0.45, 0.6))
+	em.set_shader_parameter("color", ESCUDO_COLOR[raza])
 	_escudo_vis.material_override = em
 	_escudo_vis.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	nodo.add_child(_escudo_vis)
@@ -162,27 +192,28 @@ func _crear_drones() -> void:
 		if is_instance_valid(d["nodo"]):
 			d["nodo"].queue_free()
 	drones.clear()
-	var n := 0
-	var c := Color(1, 1, 1)
-	if nave == "semilla":
-		n = clampi(potencia + 1, 2, 6)
-		c = Color(1.0, 0.45, 0.65)
-	elif nave == "catedral":
-		n = 4
-		c = Color(1.0, 0.8, 0.35)
+	# APOYO: módulos acompañantes con su propio disparo (Chispas, Despojos, Polen); la Semilla
+	# trae además 2 Polen de serie (su pasiva)
+	var n := int(mejoras["apoyo"]) + (2 if nave == "semilla" else 0)
 	for i in n:
-		var mi := MeshInstance3D.new()
-		var s := SphereMesh.new()
-		s.radius = 0.22
-		s.height = 0.44
-		s.radial_segments = 4 if nave == "catedral" else 8
-		s.rings = 2 if nave == "catedral" else 4
-		mi.mesh = s
-		mi.material_override = Modelos._mat(c, 0.0, 1.0, 2.5)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mi: Node3D
+		if raza == "marchitos":
+			mi = Modelos.instancia("despojo", 1.6)
+		else:
+			var m := MeshInstance3D.new()
+			var s := SphereMesh.new()
+			s.radius = 0.36 if raza == "imperio" else 0.3
+			s.height = s.radius * (2.6 if raza == "imperio" else 2.0)
+			s.radial_segments = 4 if raza == "imperio" else 8
+			s.rings = 2 if raza == "imperio" else 4
+			m.mesh = s
+			var c := Color(1.0, 0.8, 0.35) if raza == "imperio" else Color(1.0, 0.45, 0.65)
+			m.material_override = Modelos._mat(c, 0.0, 1.0, 2.2)
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi = m
 		if nodo != null:
 			nodo.get_parent().add_child(mi)
-		drones.append({"ang": TAU * i / n, "cd": randf() * 0.4, "nodo": mi})
+		drones.append({"ang": TAU * i / maxf(n, 1), "cd": randf() * 0.4, "nodo": mi})
 
 
 func _montar_injerto() -> void:
@@ -216,12 +247,17 @@ func actualizar_nodo(t: float) -> void:
 		return
 	nodo.visible = vivo and (invul <= 0.0 or fmod(t, 0.12) < 0.08 or furia_t > 0.0)
 	nodo.position = GR.a3d(pos, 0.0)
+	_alabeo = lerpf(_alabeo, -_mv.x * 0.5, 0.18)
+	if modelo != null:
+		modelo.rotation.z = _alabeo
 	_hitbox.visible = vivo and (foco or asistido)
 	_escudo_vis.visible = escudo > 0 or savia_escudo > 0
+	if _escudo_vis.visible:
+		(_escudo_vis.material_override as ShaderMaterial).set_shader_parameter("fuerza", 0.45 + 0.3 * (escudo + savia_escudo))
 	for p in _estela:
 		(p as Node3D).scale = Vector3.ONE * (0.7 if foco else 1.0)
 	for d in drones:
-		var mi: MeshInstance3D = d["nodo"]
+		var mi: Node3D = d["nodo"]
 		mi.visible = vivo
 		mi.position = GR.a3d(_pos_dron(d), 0.4)
 	for a in aliados:
@@ -230,9 +266,9 @@ func actualizar_nodo(t: float) -> void:
 
 
 func _pos_dron(d: Dictionary) -> Vector2:
-	var r := 34.0 if nave == "semilla" else 46.0
-	if foco and nave == "semilla":
-		r = 22.0
+	var r := 60.0 if raza != "marchitos" else 72.0
+	if foco:
+		r *= 0.6
 	return pos + Vector2(cos(d["ang"]), sin(d["ang"]) * 0.7) * r
 
 
@@ -262,6 +298,7 @@ func paso(dt: float, ent: Dictionary) -> void:
 	var mv: Vector2 = ent.get("mover", Vector2.ZERO)
 	if mv.length() > 1.0:
 		mv = mv.normalized()
+	_mv = mv
 	var v := float(cfg["foco"] if foco else cfg["vel"])
 	if amarre > 0.0:
 		v *= 0.42
@@ -275,7 +312,12 @@ func paso(dt: float, ent: Dictionary) -> void:
 	if _sin_roce > 1.2:
 		mult = maxf(1.0, mult - 0.6 * dt)
 	# escudo de cristal / savia
-	var maxe := int(cfg["escudo"])
+	var maxe := escudo_max()
+	cadena_t -= dt
+	if cadena_t <= 0.0:
+		cadena = 0
+	if furia_t <= 0.0:
+		furia = minf(100.0, furia + dt * 100.0 / recarga_bomba())
 	if maxe > 0 and escudo < maxe:
 		escudo_t += dt * (1.6 if nave == "catedral" and drones.size() > 0 else 1.0)
 		if escudo_t >= float(cfg["recarga"]):
@@ -336,14 +378,16 @@ func _quitar_rayos_injerto() -> void:
 
 
 func _rayo_propio(o: Vector2, ang: float, ancho: float, dps: float, c: Color) -> Dictionary:
-	var r: Dictionary = juego.rayos.nuevo(o, ang, 1000.0, ancho, c, 0.0, -1.0, false)
+	var r: Dictionary = juego.rayos.nuevo(o, ang, 1000.0, ancho * ESC, c, 0.0, -1.0, false)
 	r["dps"] = dps
 	r["dueno"] = idx
 	return r
 
 
 func _bala(p: Vector2, ang: float, v: float, forma: int, c: Color, radio: float, dano: float, perfora := 1) -> int:
-	return juego.balas.del_jugador(p, Vector2.from_angle(ang) * v, forma, c, radio, dano, idx, perfora)
+	# naves grandes: las bocas se separan y los disparos engordan, pero translúcidos
+	var q := pos + (p - pos) * ESC
+	return juego.balas.del_jugador(q, Vector2.from_angle(ang) * v, forma, Color(c, c.a * 0.85), radio * ESC, dano, idx, perfora)
 
 
 const ARRIBA := -PI * 0.5
@@ -393,7 +437,7 @@ func _disparar(dt: float) -> void:
 				if blanco.x != INF:
 					for lado in ([-1.0, 1.0] if P >= 3 else [1.0 if _volea % 2 == 0 else -1.0]):
 						var o3 := pos + Vector2(lado * 18.0, -6)
-						var r: Dictionary = juego.rayos.nuevo(o3, (blanco - o3).angle(), o3.distance_to(blanco), 2.5, Color(1.0, 0.85, 0.45), 0.0, 0.09, false)
+						var r: Dictionary = juego.rayos.nuevo(o3, (blanco - o3).angle(), o3.distance_to(blanco), 4.0, Color(1.0, 0.85, 0.45), 0.0, 0.09, false)
 						r["dps"] = (6.0 + 1.5 * P) / 0.09
 						r["dueno"] = idx
 				_volea += 1
@@ -470,7 +514,7 @@ func _disparar(dt: float) -> void:
 					for k in 3:
 						_bala(o6 + Vector2.from_angle(a3) * k * 14.0, a3, 900.0, Balas.ESPINA, Color(1.0, 0.22, 0.18, 0.7), 3.4, 1.4 + 0.25 * P)
 					if _volea % 2 == 0:
-						var r2: Dictionary = juego.rayos.nuevo(o6, a3, 700.0 if not foco else o6.distance_to(foco_p) + 200.0, 1.6, Color(1.0, 0.2, 0.2), 0.0, 0.08, false)
+						var r2: Dictionary = juego.rayos.nuevo(o6, a3, 700.0 if not foco else o6.distance_to(foco_p) + 200.0, 3.0, Color(1.0, 0.2, 0.2), 0.0, 0.08, false)
 						r2["dps"] = (2.0 + 0.6 * P) / 0.08
 						r2["dueno"] = idx
 				_volea += 1
@@ -485,7 +529,7 @@ func _soltar_carga() -> void:
 		return
 	var k := _carga / 1.4
 	var o := pos + Vector2(0, -30)
-	var r: Dictionary = juego.rayos.nuevo(o, ARRIBA, 1000.0, 14.0 + 22.0 * k, Color(1.0, 0.68, 0.2), 0.0, 0.45, false)
+	var r: Dictionary = juego.rayos.nuevo(o, ARRIBA, 1000.0, 22.0 + 34.0 * k, Color(1.0, 0.68, 0.2), 0.0, 0.45, false)
 	r["dps"] = 220.0 + 260.0 * k + 30.0 * potencia
 	r["dueno"] = idx
 	juego.efectos.luz(o, 70.0 * k + 30.0, Color(1.0, 0.7, 0.3), 0.3, 1.0)
@@ -512,14 +556,27 @@ func _paso_vainas(dt: float) -> void:
 
 func _paso_drones(dt: float) -> void:
 	for d in drones:
-		d["ang"] = float(d["ang"]) + dt * (2.4 if nave == "semilla" else 1.1)
-		if nave != "semilla" or not disparando:
+		d["ang"] = float(d["ang"]) + dt * (2.4 if raza == "brotes" else (0.8 if raza == "marchitos" else 1.4))
+		if not disparando:
 			continue
 		d["cd"] = float(d["cd"]) - dt
 		if float(d["cd"]) <= 0.0:
-			d["cd"] = 0.22
 			var p := _pos_dron(d)
-			_bala(p, ARRIBA + randf_range(-0.05, 0.05), 760.0, Balas.ESPINA, Color(1.0, 0.5, 0.7, 0.6), 3.0, 1.0)
+			var o := pos + (p - pos) / ESC          # _bala vuelve a escalar desde pos
+			match raza:
+				"imperio":
+					d["cd"] = 0.16
+					_bala(o, ARRIBA, 860.0, Balas.GRANO, Color(1.0, 0.82, 0.4, 0.6), 3.6, 1.8)
+				"marchitos":
+					d["cd"] = 0.3
+					var j := _bala(o, ARRIBA, 520.0, Balas.GLOBO, Color(0.6, 0.3, 1.0, 0.6), 4.0, 2.0)
+					if j >= 0:
+						juego.balas.jug.comp[j] = Balas.BUSCA
+						juego.balas.jug.a1[j] = 4.0
+						juego.balas.jug.a2[j] = 6.0
+				_:
+					d["cd"] = 0.2
+					_bala(o, ARRIBA + randf_range(-0.05, 0.05), 760.0, Balas.ESPINA, Color(1.0, 0.5, 0.7, 0.6), 2.4, 1.1)
 
 
 func _paso_aliados(dt: float) -> void:
@@ -550,7 +607,13 @@ func _paso_aliados(dt: float) -> void:
 ## Pasiva del Carroñero: cada 10 bajas se levanta un Despojo aliado (máx. 3) que dura 10 s
 func contar_baja() -> void:
 	bajas += 1
-	furia = minf(100.0, furia + 0.4)
+	cadena += 1
+	cadena_t = 1.6
+	cadena_max = maxi(cadena_max, cadena)
+	if cadena >= 5:
+		puntos += 10 * cadena
+	if furia_t <= 0.0:
+		furia = minf(100.0, furia + 0.8)
 	if nave == "carronero" and bajas % 10 == 0 and aliados.size() < 3:
 		var n := Modelos.instancia("despojo", 1.8)
 		if nodo != null:
@@ -631,16 +694,21 @@ func _disparar_injerto(_dt: float) -> void:
 
 # ================================================================ furia
 
+## La bomba: la superarma de la raza. Borra todas las balas enemigas (en fichas), daña todo lo
+## que hay en pantalla, da invulnerabilidad y deja el efecto propio de la raza. Mejora BOMBA:
+## recarga más corta y más radio/duración.
 func activar_furia() -> void:
 	furia = 0.0
-	furia_t = 3.0 if raza != "imperio" or nave == "heraldo" else 3.5
-	invul = maxf(invul, furia_t + 0.3)
+	bombas_nivel += 1
+	var kb := 1.0 + 0.15 * float(mejoras["bomba"])
+	furia_t = (3.0 if raza != "imperio" or nave == "heraldo" else 3.5) * kb
+	invul = maxf(invul, furia_t + 0.5)
 	_furia_tick = 0.0
 	Sfx.play("furia")
-	juego.sacudir(6.0)
+	juego.sacudir(12.0)
 	match raza:
 		"imperio":
-			var ancho := 150.0 if nave == "heraldo" else 210.0
+			var ancho := (150.0 if nave == "heraldo" else 210.0) * kb
 			_rayo_furia = _rayo_propio(pos + Vector2(0, -30), ARRIBA, ancho * 0.5, 320.0, Color(1.0, 0.7, 0.25))
 			_rayo_furia["cancela"] = true
 		"marchitos":
@@ -662,12 +730,10 @@ func activar_furia() -> void:
 			juego.rayos.vaciar(true)
 			if nave == "osario":
 				juego.corroer_todos(5, idx)
-			furia_t = 0.8
+			furia_t = 0.8 * kb
 		"brotes":
-			if nave == "tronco":
-				potencia = mini(5, potencia + 1)
-				_crear_drones()
 			savia_escudo = 1
+	juego.bomba(self, kb)
 
 
 func _paso_furia(dt: float) -> void:
@@ -688,9 +754,10 @@ func _paso_furia(dt: float) -> void:
 				juego.efectos.corrosion(Vector2(randf_range(0, GR.ANCHO), randf_range(0, GR.ALTO)), 90.0)
 		"brotes":
 			_furia_tick -= dt
-			var total := 3.0
+			var kb := 1.0 + 0.15 * float(mejoras["bomba"])
+			var total := 3.0 * kb
 			var k := 1.0 - furia_t / total
-			var radio := lerpf(60.0, 420.0 if nave == "semilla" else 520.0, k)
+			var radio := lerpf(60.0, 420.0 if nave == "semilla" else 520.0, k) * kb
 			juego.balas.cancelar(pos, radio)
 			if _furia_tick <= 0.0:
 				_furia_tick = 0.25
@@ -724,6 +791,7 @@ func golpear() -> String:
 		juego.efectos.luz(pos, 60.0, Color(1.0, 0.5, 0.65), 0.3, 0.8)
 		return "escudo"
 	if injerto != "":
+		golpes_nivel += 1
 		perder_injerto()
 		invul = 1.2
 		Sfx.play("golpe")
@@ -731,9 +799,10 @@ func golpear() -> String:
 		return "injerto"
 	vidas -= 1
 	muertes += 1
-	potencia = maxi(1, potencia - 1)
+	golpes_nivel += 1
 	mult = 1.0
-	_crear_drones()
+	cadena = 0
+	perder_mejora()
 	Sfx.play("golpe")
 	juego.efectos.explosion(pos, 70.0, raza, true)
 	juego.sacudir(10.0)
@@ -748,14 +817,15 @@ func golpear() -> String:
 		return "fuera"
 	pos = Vector2(clampf(pos.x, 80, GR.ANCHO - 80), 760)
 	invul = 2.6
-	furia = minf(100.0, furia + 25.0)
+	escudo = mini(1, escudo_max())
 	return "vida"
 
 
 func rozar() -> void:
 	roces += 1
 	_sin_roce = 0.0
-	furia = minf(100.0, furia + 1.6)
+	if furia_t <= 0.0:
+		furia = minf(100.0, furia + 1.2)
 	mult = minf(8.0, mult + 0.03)
 	puntos += int(10.0 * mult)
 	if raza == "brotes" and savia_escudo < 1:
@@ -764,18 +834,55 @@ func rozar() -> void:
 
 func sumar(p: int) -> void:
 	puntos += int(p * mult)
+	# vida extra cada 250.000 puntos
+	while puntos >= _extra_sig:
+		_extra_sig += 250000
+		if vidas < vidas_max + 2:
+			vidas += 1
+			Sfx.play("injerto")
 
 
 func subir_potencia() -> void:
-	if potencia < 5:
-		potencia += 1
-		_crear_drones()
-	else:
+	subir_mejora("arma")
+
+
+## Recoge una ficha de mejora; en el máximo da puntos.
+func subir_mejora(tipo: String) -> void:
+	if int(mejoras[tipo]) >= MEJORA_MAX:
 		sumar(2000)
+		return
+	mejoras[tipo] = int(mejoras[tipo]) + 1
+	match tipo:
+		"apoyo":
+			_crear_drones()
+		"escudo":
+			escudo = mini(escudo + 1, escudo_max())
+		"bomba":
+			furia = minf(100.0, furia + 15.0)
+
+
+## Al perder una vida se cae un nivel de la mejora más alta; queda flotando para recuperarla.
+func perder_mejora() -> String:
+	var mejor := ""
+	var nv := 0
+	for t in MEJORAS:
+		if int(mejoras[t]) > nv:
+			nv = int(mejoras[t])
+			mejor = t
+	if mejor == "":
+		return ""
+	mejoras[mejor] = nv - 1
+	if mejor == "apoyo":
+		_crear_drones()
+	if mejor == "escudo":
+		escudo = mini(escudo, escudo_max())
+	if juego != null and juego.has_method("soltar_mejora"):
+		juego.soltar_mejora(mejor, pos + Vector2(0, -90))
+	return mejor
 
 
 func revivir() -> void:
 	vivo = true
-	vidas = 2
+	vidas = maxi(2, vidas_max / 2)
 	invul = 3.0
 	pos = Vector2(GR.ANCHO * 0.5, 760)

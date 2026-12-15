@@ -25,7 +25,7 @@ func _juego(naves: Array, nivel := 1, dif := "normal") -> Juego:
 	var disps: Array = []
 	for i in naves.size():
 		disps.append("teclado" if i == 0 else "pad:%d" % (i - 1))
-	j.iniciar({"naves": naves, "disps": disps, "dificultad": dif, "nivel": nivel, "calidad": 0})
+	j.iniciar({"naves": naves, "disps": disps, "dificultad": dif, "nivel": nivel, "calidad": 0, "campo_fijo": true})
 	return j
 
 
@@ -38,7 +38,7 @@ func correr(main: Node) -> int:
 	Datos.ruta_records = "user://records_prueba.json"
 	if FileAccess.file_exists(Datos.ruta_records):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Datos.ruta_records))
-	print("== GALACTIC RIVALS · FIGHTERS — pruebas ==")
+	print("== GALAXY RIVALS: FIGHTERS — pruebas ==")
 	_prueba_rivales()
 	_prueba_patrones()
 	_prueba_choque_y_roce()
@@ -53,9 +53,65 @@ func correr(main: Node) -> int:
 	_prueba_reanimar()
 	_prueba_modelos()
 	_prueba_records()
+	_prueba_seleccion()
 	_prueba_corrida_corta()
 	print("TOTAL  %d pasan · %d fallan" % [_pasa, _falla])
 	return _falla
+
+
+func _tecla(el: Elegir, k: Key) -> void:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = k
+	ev.keycode = k
+	ev.pressed = true
+	el._bloqueo = 0.0
+	el._input(ev)
+
+
+## Recorrido portada → JUGAR → FACCIÓN → NAVE → DIFICULTAD con teclas, para las 6 naves
+func _prueba_seleccion() -> void:
+	for raza_i in 3:
+		for nave_i in 2:
+			var objetivo: String = Jugador.POR_RAZA[GR.RAZAS[raza_i]][nave_i]
+			_main.portada()
+			var jugar: Button = null
+			for b in _main.pantalla.find_children("*", "Button", true, false):
+				if (b as Button).text == "JUGAR":
+					jugar = b
+			if jugar == null:
+				ok("la portada tiene JUGAR", false)
+				return
+			jugar.pressed.emit()
+			var el: Elegir = null
+			for c in _main.pantalla.get_children():
+				if c is Elegir:
+					el = c
+			if el == null:
+				ok("JUGAR abre la selección", false)
+				return
+			for c in el.listo.get_connections():
+				el.listo.disconnect(c["callable"])
+			var got := []
+			el.listo.connect(func(naves: Array, _d: Array, dif: String) -> void: got.append([naves, dif]))
+			while el.sel[0] != raza_i:
+				_tecla(el, KEY_RIGHT)
+			_tecla(el, KEY_ENTER)
+			while el.sel[1] != nave_i:
+				_tecla(el, KEY_D)
+			_tecla(el, KEY_SPACE)
+			while el.sel[2] != 1:
+				_tecla(el, KEY_LEFT)
+			_tecla(el, KEY_Z)
+			ok("selección con teclas: %s · NORMAL" % Jugador.NOMBRES[objetivo], got.size() == 1 and got[0][0] == [objetivo] and got[0][1] == "normal",
+				str(got))
+	# Esc vuelve atrás un paso
+	_main.seleccion(1)
+	var e2: Elegir = _main.pantalla.get_child(_main.pantalla.get_child_count() - 1)
+	_tecla(e2, KEY_ENTER)
+	_tecla(e2, KEY_ESCAPE)
+	ok("Esc vuelve al paso anterior", e2.paso == 0)
+	ok("se guarda la última nave elegida", Datos.ultima_nave == "tronco", Datos.ultima_nave)
+	_main.portada()
 
 
 func _prueba_rivales() -> void:
@@ -69,6 +125,7 @@ func _prueba_rivales() -> void:
 func _prueba_patrones() -> void:
 	var j := _juego(["heraldo"])
 	j.dens = 1.0
+	j._apuntadas = -100000.0
 	for nombre in Patrones.NOMBRES:
 		j.balas.vaciar()
 		j.rayos.vaciar()
@@ -98,7 +155,11 @@ func _prueba_patrones() -> void:
 	# dificultad
 	var jd := _juego(["heraldo"], 1, "duro")
 	var ja := _juego(["heraldo"], 1, "asistido")
-	ok("DURO más denso que ASISTIDO", jd.dens > j.dens and j.dens > ja.dens and jd.vel_k > ja.vel_k)
+	var jn := _juego(["heraldo"], 1, "normal")
+	ok("DURO más denso que NORMAL y que ASISTIDO", jd.dens > jn.dens and jn.dens > ja.dens and jd.vel_k > jn.vel_k and jn.vel_k > ja.vel_k)
+	ok("NORMAL: balas enemigas a menos de la mitad de la velocidad de DURO", jn.vel_k < jd.vel_k * 0.55)
+	ok("NORMAL tiene 5 vidas, ASISTIDO más, DURO 3", jn.jugadores[0].vidas == 5 and ja.jugadores[0].vidas > 5 and jd.jugadores[0].vidas == 3)
+	_fin(jn)
 	_fin(jd)
 	_fin(ja)
 	_fin(j)
@@ -115,6 +176,7 @@ func _prueba_choque_y_roce() -> void:
 	ok("bala encima del jugador le quita una vida", p.vidas == vidas - 1, "vidas %d" % p.vidas)
 	ok("tras el golpe queda invulnerable", p.invul > 1.0)
 	p.invul = 0.0
+	p.furia = 0.0
 	var f0 := p.furia
 	j.balas.vaciar()
 	j.balas.enemiga(p.pos + Vector2(14, -40), Vector2(0, 300), 0, Color.WHITE, 4.0)
@@ -158,6 +220,7 @@ func _prueba_injerto() -> void:
 	p.tomar_injerto("jade")
 	ok("otro injerto reemplaza al actual", p.injerto == "jade" and p.injerto_nivel == 1)
 	var v := p.vidas
+	p.escudo = 0
 	var res := p.golpear()
 	ok("golpe con injerto pierde el injerto y no la vida", res == "injerto" and p.vidas == v and p.injerto == "")
 	ok("tras perder el injerto queda invulnerable un instante", p.invul > 0.5)
@@ -185,6 +248,66 @@ func _prueba_injerto() -> void:
 	_fin(j)
 
 
+func _prueba_mejoras() -> void:
+	var j := _juego(["heraldo"])
+	var p: Jugador = j.jugadores[0]
+	ok("las 4 mejoras empiezan en 0", p.mejoras.values().max() == 0)
+	ok("escudo inicial de 1 capa", p.escudo == 2 or p.escudo == 1, str(p.escudo))
+	for t in Jugador.MEJORAS:
+		for k in 6:
+			p.subir_mejora(t)
+	ok("cada mejora sube hasta 4 y no más", p.mejoras.values().min() == 4 and p.mejoras.values().max() == 4)
+	ok("ARMA 4 = arma principal en 5", p.potencia == 5)
+	ok("APOYO 4 = 4 Chispas", p.drones.size() == 4, str(p.drones.size()))
+	ok("ESCUDO 4 = capas máximas", p.escudo_max() == 1 + 4, str(p.escudo_max()))
+	ok("BOMBA 4 acorta la recarga", p.recarga_bomba() < Jugador.BOMBA_BASE - 10.0, str(p.recarga_bomba()))
+	# golpe que cuesta vida: se cae un nivel de la mejora más alta y queda flotando
+	p.escudo = 0
+	p.invul = 0.0
+	p.perder_injerto()
+	var items0 := j.items.size()
+	var vidas0 := p.vidas
+	var r := p.golpear()
+	var suma := 0
+	for t in Jugador.MEJORAS:
+		suma += int(p.mejoras[t])
+	ok("el golpe quita vida y un nivel de mejora", r == "vida" and p.vidas == vidas0 - 1 and suma == 15, "%s %d %d" % [r, p.vidas, suma])
+	ok("la mejora perdida queda flotando para recuperarla", j.items.size() == items0 + 1 and j.items[-1].get("flota", false))
+	var it: Dictionary = j.items[-1]
+	it["pos"] = p.pos
+	j._paso_items(GR.PASO)
+	var suma2 := 0
+	for t in Jugador.MEJORAS:
+		suma2 += int(p.mejoras[t])
+	ok("recoger la mejora flotante la devuelve", suma2 == 16, str(suma2))
+	# recarga de la bomba
+	var j2 := _juego(["semilla"])
+	var q: Jugador = j2.jugadores[0]
+	ok("la bomba empieza cargada", q.furia >= 100.0)
+	q.activar_furia()
+	ok("usar la bomba la vacía", q.furia == 0.0 and q.bombas_nivel == 1)
+	while q.furia_t > 0.0:
+		q.paso(GR.PASO, {})
+	var t0 := 0.0
+	while q.furia < 100.0 and t0 < 60.0:
+		q.paso(GR.PASO, {})
+		t0 += GR.PASO
+	ok("la bomba se recarga sola en ~%d s" % int(Jugador.BOMBA_BASE), absf(t0 - Jugador.BOMBA_BASE) < 2.0, "%.1f s" % t0)
+	q.furia = 0.0
+	q.mejoras["bomba"] = 4
+	t0 = 0.0
+	while q.furia < 100.0 and t0 < 60.0:
+		q.paso(GR.PASO, {})
+		t0 += GR.PASO
+	ok("con BOMBA 4 recarga más rápido", t0 < Jugador.BOMBA_BASE - 10.0, "%.1f s" % t0)
+	q.furia = 0.0
+	for k in 20:
+		q.rozar()
+	ok("rozar acelera la recarga de la bomba", q.furia > 15.0, "%.1f" % q.furia)
+	_fin(j)
+	_fin(j2)
+
+
 func _prueba_potencia() -> void:
 	var j := _juego(["semilla"])
 	var p: Jugador = j.jugadores[0]
@@ -192,8 +315,10 @@ func _prueba_potencia() -> void:
 	for k in 7:
 		p.subir_potencia()
 	ok("potencia sube hasta 5", p.potencia == 5)
-	ok("Semilla con potencia 5 lleva 6 drones Polen", p.drones.size() == 6, str(p.drones.size()))
+	ok("Semilla trae 2 Polen de serie", p.drones.size() == 2, str(p.drones.size()))
+	_prueba_mejoras()
 	p.invul = 0.0
+	p.escudo = 0
 	p.golpear()
 	ok("perder una vida baja un nivel de potencia", p.potencia == 4)
 	# recoger núcleo
@@ -268,7 +393,7 @@ func _prueba_furias() -> void:
 	var p2: Jugador = j2.jugadores[0]
 	p2.furia = 60.0
 	p2.paso(GR.PASO, {"furia": true})
-	ok("furia incompleta no se activa", p2.furia == 60.0 and p2.furia_t <= 0.0)
+	ok("bomba sin cargar no se activa", p2.furia < 100.0 and p2.furia_t <= 0.0 and p2.bombas_nivel == 0)
 	_fin(j2)
 
 

@@ -10,7 +10,30 @@ const DIRS := [Vector2.ZERO, Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vecto
 	Vector2(0.707, 0.707), Vector2(-0.707, 0.707), Vector2(0.707, -0.707), Vector2(-0.707, -0.707)]
 
 
+## habil: 1 = piloto perfecto (para --invencible). Menos de 1 = jugador de habilidad media:
+## reacciona con retardo (decide cada pocos cuadros y mantiene la decisión) y a veces se equivoca.
+var habil := 1.0
+var _memo := {}                   # por jugador: {cuadros, ent}
+
+
 func decidir(juego, j: Jugador) -> Dictionary:
+	if habil >= 1.0:
+		return _decidir(juego, j)
+	var m: Dictionary = _memo.get(j.idx, {"cuadros": 0, "ent": {}})
+	m["cuadros"] = int(m["cuadros"]) - 1
+	if int(m["cuadros"]) <= 0:
+		var ent := _decidir(juego, j)
+		if randf() < (1.0 - habil) * 0.25 and not ent.is_empty():
+			ent["mover"] = DIRS[randi() % DIRS.size()]
+		m["ent"] = ent
+		m["cuadros"] = int(round(lerpf(9.0, 1.0, habil)))
+	else:
+		_t += GR.PASO
+	_memo[j.idx] = m
+	return m["ent"]
+
+
+func _decidir(juego, j: Jugador) -> Dictionary:
 	_t += GR.PASO
 	if not j.vivo:
 		return {}

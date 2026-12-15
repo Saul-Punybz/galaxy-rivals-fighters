@@ -1,8 +1,7 @@
 class_name Estilo
 extends RefCounted
-## Interfaz brutalista (adaptada de hud_style.gd de Frontera): bloques planos, esquinas rectas,
-## bordes gruesos; letra condensada pesada para títulos y monoespaciada para cifras. Fuentes del
-## sistema con respaldo para Mac, Windows y Android.
+## Interfaz moderna y limpia: letra fina con mucho aire, acentos de color de facción, sin cajas
+## pesadas. Fuentes del sistema con respaldo para Mac, Windows y Android.
 
 const TINTA := Color(0.93, 0.91, 0.86)
 const TENUE := Color(0.56, 0.55, 0.52)
@@ -13,6 +12,7 @@ const VIDRIO := Color(0.02, 0.02, 0.025, 0.92)
 static var _titulo: FontVariation
 static var _mono: FontVariation
 static var _texto: FontVariation
+static var _fino: FontVariation
 
 
 static func _sistema(nombres: Array, peso: int, esp := 0) -> FontVariation:
@@ -28,7 +28,7 @@ static func _sistema(nombres: Array, peso: int, esp := 0) -> FontVariation:
 
 static func titulo() -> FontVariation:
 	if _titulo == null:
-		_titulo = _sistema(["DIN Condensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", "Impact", "sans-serif"], 700, 1)
+		_titulo = _sistema(["Avenir Next Condensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", "sans-serif"], 600, 2)
 	return _titulo
 
 
@@ -36,6 +36,13 @@ static func mono() -> FontVariation:
 	if _mono == null:
 		_mono = _sistema(["Menlo", "Consolas", "Roboto Mono", "DejaVu Sans Mono", "monospace"], 600)
 	return _mono
+
+
+## Letra fina para cifras grandes (puntos) y rótulos con aire
+static func fino() -> FontVariation:
+	if _fino == null:
+		_fino = _sistema(["Avenir Next", "Helvetica Neue", "Segoe UI", "Roboto", "Arial", "sans-serif"], 300, 2)
+	return _fino
 
 
 static func texto() -> FontVariation:
@@ -73,20 +80,24 @@ static func boton(txt: String, tam := 40, acento := NARANJA, alto := 64.0) -> Bu
 	b.add_theme_font_override("font", titulo())
 	b.add_theme_font_size_override("font_size", tam)
 	b.add_theme_color_override("font_color", TINTA)
-	b.add_theme_color_override("font_focus_color", NEGRO)
-	b.add_theme_color_override("font_hover_color", NEGRO)
-	b.add_theme_color_override("font_pressed_color", NEGRO)
-	b.add_theme_color_override("font_hover_pressed_color", NEGRO)
+	b.add_theme_color_override("font_focus_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
 	b.add_theme_color_override("font_disabled_color", Color(TINTA.r, TINTA.g, TINTA.b, 0.25))
-	var normal := bloque(Color(0, 0, 0, 0), Color(TINTA.r, TINTA.g, TINTA.b, 0.22), 0)
-	normal.border_width_bottom = 2
-	normal.content_margin_left = 18
+	# sin cajas: texto sobre la escena; con foco, barra de acento a la izquierda y un velo del color
+	var normal := bloque(Color(0, 0, 0, 0))
+	normal.content_margin_left = 22
 	normal.content_margin_top = 4
-	var lleno := bloque(acento)
-	lleno.content_margin_left = 34
+	var lleno := bloque(Color(acento.r, acento.g, acento.b, 0.16))
+	lleno.border_color = acento
+	lleno.border_width_left = 6
+	lleno.content_margin_left = 40
 	lleno.content_margin_top = 4
-	var apretado := bloque(TINTA)
-	apretado.content_margin_left = 34
+	var apretado := bloque(Color(acento.r, acento.g, acento.b, 0.35))
+	apretado.border_color = acento
+	apretado.border_width_left = 6
+	apretado.content_margin_left = 40
 	apretado.content_margin_top = 4
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("focus", lleno)

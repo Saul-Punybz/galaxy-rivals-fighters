@@ -35,6 +35,7 @@ const MAX_FICHAS := 900
 
 
 class Pool:
+	var vis_k := 1.0                 # escala visual (las enemigas se ven más grandes que su choque)
 	var cap := 0
 	var n := 0
 	var pos := PackedVector2Array()
@@ -108,6 +109,7 @@ var dibujar := true
 
 
 func _ready() -> void:
+	ene.vis_k = 1.5
 	_mm_jug = _crear_mm("res://shaders/bala_jugador.gdshader", MAX_JUGADOR, 1)
 	_mm_ene = _crear_mm("res://shaders/bala_enemiga.gdshader", MAX_ENEMIGAS, 3)
 	_mm_fic = _crear_mm("res://shaders/bala_jugador.gdshader", MAX_FICHAS, 2)
@@ -412,12 +414,19 @@ func _llenar(p: Pool, mm: MultiMesh, buf: PackedFloat32Array, _k: float) -> void
 	var zs := GR.zs()
 	var cx := GR.ANCHO * 0.5
 	var cy := GR.ALTO * 0.5
+	# proyección exacta al plano h=0 de la cámara en perspectiva (ver GR.a3d)
+	GR.a3d(Vector2.ZERO)
+	var th := GR._th
+	var sp := GR._sp
+	var cp := GR._cp
+	var ccy := GR.cam_pos.y
+	var ccz := GR.cam_pos.z
 	var n := p.n
 	var t := Time.get_ticks_msec() * 0.001
 	for i in n:
 		var q := p.pos[i]
 		var f := p.forma[i]
-		var r := p.rad[i] * 2.0
+		var r := p.rad[i] * 2.0 * p.vis_k
 		var tam: Vector2 = TAM[f]
 		var w := r * tam.x
 		var l := r * tam.y
@@ -438,7 +447,11 @@ func _llenar(p: Pool, mm: MultiMesh, buf: PackedFloat32Array, _k: float) -> void
 		buf[o] = -fy * k * w
 		buf[o + 1] = 0.0
 		buf[o + 2] = fx * k * l
-		buf[o + 3] = (q.x - cx) * k
+		var uu := (q.x - cx) / cy * th
+		var vv := -(q.y - cy) / cy * th
+		var dyy := minf(-sp + cp * vv, -0.02)
+		var tt := -ccy / dyy
+		buf[o + 3] = uu * tt
 		buf[o + 4] = 0.0
 		buf[o + 5] = 1.0
 		buf[o + 6] = 0.0
@@ -446,7 +459,7 @@ func _llenar(p: Pool, mm: MultiMesh, buf: PackedFloat32Array, _k: float) -> void
 		buf[o + 8] = fx * zs * w
 		buf[o + 9] = 0.0
 		buf[o + 10] = fy * zs * l
-		buf[o + 11] = (q.y - cy) * zs
+		buf[o + 11] = ccz + (-cp - sp * vv) * tt
 		var c := p.col[i]
 		buf[o + 12] = c.r
 		buf[o + 13] = c.g

@@ -1,10 +1,128 @@
-# GALACTIC RIVALS · FIGHTERS — CONTINUAR
+# GALAXY RIVALS: FIGHTERS — CONTINUAR
 
 Shooter vertical tipo danmaku, spin-off original del RTS Galactic Rivals (Frontera). Hecho en Godot 4.7.2 (GDScript, renderer Mobile, Metal en Mac).
 - 6 naves jugables, 2 por raza: Heraldo y Catedral (Imperio Solar), Carroñero y Osario (Marchitos), Semilla y Gran Tronco (Brotes).
 - De 1 a 3 jugadores cooperativos locales.
 - 12 niveles con final.
-- Firma del juego: injertos, roce y furia.
+- Firma del juego: injertos, roce y bomba con recarga.
+
+## ▶ PARA SEGUIR (15 dic)
+
+**Versión de prueba 1 jugable = commit `df4604b`.** Lo de abajo está en el commit "En curso: versión de prueba 2 (sin terminar)".
+
+`--prueba` ahora mismo: **`TOTAL  177 pasan · 0 fallan`** (exit 0).
+
+### Hecho para la versión de prueba 2 (pasa `--prueba`; NADA de esto se ha visto en captura todavía)
+
+- **Nombre GALAXY RIVALS: FIGHTERS:** portada, `config/name`, export_presets (id `pro.saulgonzalez.galaxyrivalsfighters`) y este archivo.
+- **Naves y disparos más grandes** (`jugador.gd`):
+  - `tam` 3.5–3.7 en las ligeras y 4.9–5.0 en las pesadas.
+  - Constante `ESC` = 1.55: bocas, radio de bala y ancho de rayos.
+  - Hitbox un 25 % más chica.
+  - Alabeo al moverse de lado.
+- **4 mejoras** (ARMA, APOYO, ESCUDO, BOMBA, de 0 a 4 cada una; `Jugador.mejoras`, `subir_mejora`, `perder_mejora`):
+  - `potencia` = 1 + ARMA.
+  - APOYO = Chispas, Despojos o Polen con disparo propio (`_crear_drones`, `_paso_drones`).
+  - ESCUDO = capas que se regeneran; color por raza (cristal, hueso, savia).
+  - Al perder una vida se cae un nivel de la mejora más alta, que queda flotando unos 4,5 s (`Juego.soltar_mejora`).
+  - Las fichas tienen forma y color por tipo (`Juego._soltar`).
+- **Bomba con recarga** (`activar_furia` + `Juego.bomba`):
+  - Empieza cargada; se recarga en 28 s, 3 s menos por nivel de BOMBA.
+  - Rozar balas y destruir enemigos aceleran la recarga.
+  - Al usarla: borra las balas, daña todo, da invulnerabilidad, suelta gas de la raza, cámara lenta y vibración del mando.
+- **Densidad sin tramos vacíos** (`Juego._medir_y_rellenar`):
+  - Entran formaciones de relleno cuando hay pocos enemigos.
+  - Mide `vacio_max` y `balas_media`.
+- **Peligros de escenario** (`Juego._peligros`, `Niveles.PELIGROS`): asteroides destruibles que sueltan fichas, nubes de gas y tormentas de viento.
+- **Cadena de destrucciones y medallas** (SIN GOLPE / SIN BOMBA, con puntos extra): `dar_medallas`, tabla de resultados.
+- **Vida extra** cada 250.000 puntos.
+- **NORMAL ganable** (`Juego.DIFICULTAD`):
+
+  | | Velocidad de balas | Vidas | Otros |
+  |---|---|---|---|
+  | NORMAL | 0.47 | 5 | tope de balas apuntadas por segundo (`cupo_apuntado`); daño del jugador ×1.7; escudo inicial de 1 capa |
+  | ASISTIDO | 0.36 | 7 | — |
+  | DURO | 0.95 | 3 | — |
+
+  - Las balas enemigas se ven ×1.5, con núcleo blanco y halo de color (`bala_enemiga.gdshader`).
+- **Bot medio** (`Bot.habil` = 0.5 sin `--invencible`): decide con retardo y a veces se equivoca. En `--auto` imprime `vidas_perdidas`, `jefe=Ns`, `vacio_max` y `balas_media` por nivel.
+  - Primera tanda, con la vida anterior de los jefes: las 6 naves pasan los niveles 1 y 4 en NORMAL perdiendo 0–1 vidas, con `vacio_max` ≤ 2,0 s; pero los jefes caían en 9–21 s.
+  - Después subí la vida de los jefes (`"jefe": 4.4`). Volví a medir solo 3 naves (las otras 3 sin medir con el valor nuevo):
+
+    | Nave | Jefe nivel 1 | Jefe nivel 4 |
+    |---|---|---|
+    | Heraldo | 11 s | 35 s |
+    | Osario | 24 s | 28 s |
+    | Tronco | 26 s | 62 s |
+
+  - Pendiente: subir un poco más hacia 60–90 s en el nivel 4 y volver a correr las 6.
+- **Selección FACCIÓN → NAVE → DIFICULTAD** (`scripts/elegir.gd`, nuevo):
+  - Teclado, gamepad y ratón; Esc vuelve un paso; guarda la última nave (`Datos.ultima_nave`).
+  - El cooperativo viejo queda en la portada como COOPERATIVO (`seleccion.gd`).
+  - `--prueba` recorre portada → JUGAR → facción → nave → dificultad con teclas para las 6 naves.
+- **Estilo moderno (a medias, código escrito pero sin ver en pantalla):**
+  - El campo llena la ventana: `GR.fijar_campo(aspecto)`, el ancho sale del aspecto (16:9 = 1493).
+  - Cámara en perspectiva: `GR.a3d` proyecta exacto sobre el rayo de cámara; `balas._llenar` y `rayos.dibujar` ya la usan.
+  - HUD mínimo superpuesto (`hud.gd` reescrito: puntos arriba, rombos de vida, píldoras de mejoras, anillo de bomba, barra fina del jefe, viñeta).
+  - Glow y ajuste de color, luz de contraluz, fondos más vivos, planetas más grandes.
+  - Fuentes y botones modernos (`estilo.gd`); fundido entre pantallas.
+
+### A medias o sin verificar (lo primero mañana)
+
+1. **Corrida con ventana y capturas** de portada, selección, nivel 1 y jefe del nivel 4. Es probable que haga falta ajustar:
+   - la cámara en perspectiva (FOV 17 y PITCH 68 en `gr.gd`): que el cielo y las capas cubran el encuadre;
+   - el tamaño real de las naves;
+   - el HUD nuevo;
+   - el brillo de las balas.
+2. **Titán blanco** (Catacumba lavado): sin revisar. Mirar los materiales en `modelos.gd` (`_cargar`) y la exposición; revisar los 3 titanes y los edificios jefe.
+3. **Fondo 3D por capas:** está el existente con colores más vivos. Faltan bancos de gas con color y estructuras lejanas.
+4. **Menús animados:**
+   - portada con flotas y cámara que deriva (hoy `pantallas.gd` tiene 3 naves a la deriva);
+   - deslizar entre pasos (hoy solo hay fundido y entrada de tarjetas).
+5. **Patrones al campo ancho:** enemigos que entran por los lados (hoy las formaciones usan fracciones del ancho).
+6. Revisar con el bot medio la vida de los jefes de las 6 naves (objetivo: Titán del nivel 4 en 60–90 s).
+
+### Lista completa de lo pedido que falta (en orden)
+
+1. Naves y ataques grandes: hecho en código, sin ver.
+2. 4 mejoras × 4 niveles: hecho, probado en `--prueba`.
+3. Bomba con recarga: hecha, probada.
+4. Más enemigos sin tramos vacíos: hecho (vacío máximo ≤ 2,0 s medido).
+5. NORMAL ganable y ASISTIDO suave: hecho. Falta afinar la vida de los jefes y correr las 6 naves de nuevo.
+6. Selección FACCIÓN → NAVE a prueba de fallos: hecha y probada en `--prueba`; sin captura.
+7. Estilo moderno (pantalla completa, HUD mínimo, perspectiva, color y brillo, menús animados, Titán blanco): a medias, ver arriba.
+8. Nombre GALAXY RIVALS: FIGHTERS: hecho.
+9. 12 niveles en 3 actos + final + progreso guardado:
+   - existen y el bot `--invencible` los terminó con las 3 razas, en la versión de prueba 1;
+   - falta pulir los niveles 8 y 12 y el final, y volver a correrlos con el campo ancho.
+10. Mecánicas: tabla de estado abajo.
+11. Después:
+    - Expedición roguelite, desbloqueos;
+    - música mejor, repetición (replays);
+    - teléfono (táctil y HUD vertical), Windows/Steam Deck;
+    - demo, reto diario y cooperativo en línea.
+
+### Mecánicas: estado
+
+| Mecánica | Estado |
+|---|---|
+| Injertos montados y visibles | hecho, probado en `--prueba`; la pieza visible no se ha vuelto a ver con las naves grandes |
+| Roce con multiplicador | hecho, probado |
+| Cadena de destrucciones | hecha, sin ver |
+| Modo foco | hecho, probado |
+| Pasivas de cada nave | hechas, probadas |
+| Enemigos élite | hechos, vistos en la versión de prueba 1 |
+| Partes destruibles en jefes y edificios | hechas, probadas |
+| Fichas de puntos que se imantan | hechas, probadas |
+| Cancelación de balas en puntos | hecha, probada |
+| Chispa de rescate en cooperativo | hecha, sin ver |
+| Medallas sin golpe / sin bomba | hechas, sin ver |
+| Apresadoras que frenan | hechas, probadas |
+| Marchitos que se reaniman | hechos, probados |
+| Brotes que se curan | hechos, probados |
+| Asteroides destruibles | hechos, sin ver |
+| Nubes de gas | hechas, sin ver |
+| Tormentas | hechas, sin ver |
 
 ## CÓMO PROBAR
 
@@ -25,7 +143,7 @@ godot --path . -- --nave=heraldo --nivel=4
 | Mover | Flechas o WASD | Stick izquierdo o cruceta |
 | Disparar (mantener) | Z o Espacio | A |
 | Foco (lento, hitbox visible, arma concentrada) | Shift | Gatillos o hombros |
-| Furia (cuando la barra está llena) | X o C | B o X |
+| Bomba (cuando el anillo está lleno) | X o C | B o X |
 | Pausa | Esc | Start |
 | Entrar en la selección | Disparo | A (cada gamepad es otro jugador) |
 | Pantalla completa | F | — |

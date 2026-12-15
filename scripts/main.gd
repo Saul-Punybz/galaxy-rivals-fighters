@@ -22,6 +22,9 @@ var cfg_partida: Dictionary = {}
 var continues := 2
 var _rapido := false
 var _capturas: Array = []
+var _vacio_total := 0.0
+var _muertes_antes := 0
+var _medias: Array = []
 var _t_juego := 0.0
 var _auto := false
 var _fin_auto := false
@@ -63,15 +66,25 @@ func _ready() -> void:
 	elif args.has("pantalla"):
 		# solo para capturas: abre una pantalla directo
 		match String(args["pantalla"]):
-			"seleccion":
+			"faccion", "nave", "seleccion":
 				seleccion(1)
-				var sel: Seleccion = pantalla.get_child(pantalla.get_child_count() - 1)
+				var sel: Elegir = pantalla.get_child(pantalla.get_child_count() - 1)
 				await get_tree().process_frame
-				sel._entrar("teclado")
-				sel._entrar("pad:7")
-				sel.slots[1]["raza"] = 1
-				sel.slots[1]["nave"] = 1
+				sel.sel[0] = 0
 				sel._refrescar()
+				sel.accion("derecha")
+				if String(args["pantalla"]) != "faccion":
+					sel.accion("aceptar")
+					sel.accion("derecha")
+			"cooperativo":
+				cooperativo(1)
+				var sc: Seleccion = pantalla.get_child(pantalla.get_child_count() - 1)
+				await get_tree().process_frame
+				sc._entrar("teclado")
+				sc._entrar("pad:7")
+				sc.slots[1]["raza"] = 1
+				sc.slots[1]["nave"] = 1
+				sc._refrescar()
 			"records":
 				records()
 			"opciones":
@@ -145,6 +158,9 @@ func _nueva_pantalla(con_fondo := true) -> Control:
 	pantalla = Control.new()
 	pantalla.set_anchors_preset(Control.PRESET_FULL_RECT)
 	capa.add_child(pantalla)
+	# transición: la pantalla nueva entra fundiéndose
+	pantalla.modulate.a = 0.0
+	create_tween().tween_property(pantalla, "modulate:a", 1.0, 0.3)
 	if con_fondo:
 		var f := FondoMenu.new()
 		f.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -175,7 +191,7 @@ func _menu(padre: Control, opciones: Array, pos := Vector2(0.08, 0.5)) -> VBoxCo
 func portada() -> void:
 	Sfx.musica(0)
 	var p := _nueva_pantalla()
-	var t1 := Estilo.etiqueta("GALACTIC RIVALS", 120)
+	var t1 := Estilo.etiqueta("GALAXY RIVALS:", 120)
 	t1.anchor_left = 0.08
 	t1.anchor_top = 0.1
 	p.add_child(t1)
@@ -184,7 +200,7 @@ func portada() -> void:
 	t2.anchor_top = 0.1
 	t2.position = Vector2(6, 118)
 	p.add_child(t2)
-	var ops: Array = [["JUGAR", func() -> void: seleccion(1)]]
+	var ops: Array = [["JUGAR", func() -> void: seleccion(1)], ["COOPERATIVO", func() -> void: cooperativo(1)]]
 	var alc := 1
 	for d in ["asistido", "normal", "duro"]:
 		alc = maxi(alc, Datos.nivel_alcanzado(d))
@@ -204,7 +220,7 @@ func niveles() -> void:
 	t.anchor_top = 0.08
 	p.add_child(t)
 	var grid := GridContainer.new()
-	grid.columns = 4
+	grid.columns = 6
 	grid.anchor_left = 0.08
 	grid.anchor_top = 0.28
 	grid.add_theme_constant_override("h_separation", 10)
@@ -319,7 +335,24 @@ func _conmutar_pantalla() -> void:
 
 # ---------------------------------------------------------------- selección
 
+## Un jugador: FACCIÓN → NAVE → DIFICULTAD
 func seleccion(nivel: int) -> void:
+	var p := _nueva_pantalla()
+	var s := Elegir.new()
+	s.nivel = nivel
+	p.add_child(s)
+	s.listo.connect(func(naves: Array, disps: Array, dif: String) -> void:
+		var n := nivel
+		if n < 0:
+			n = Datos.nivel_alcanzado(dif)
+		cfg_partida = {"naves": naves, "disps": disps, "dificultad": dif, "nivel": n, "invencible": args.has("invencible")}
+		continues = 2
+		_iniciar_juego())
+	s.volver.connect(portada)
+
+
+## Cooperativo de 1 a 3 jugadores (cada mando entra con disparo)
+func cooperativo(nivel: int) -> void:
 	var p := _nueva_pantalla()
 	var s := Seleccion.new()
 	s.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -348,6 +381,9 @@ func _iniciar_juego() -> void:
 		capa.add_child(juego)
 		if _auto:
 			juego.bot = Bot.new()
+			# sin --invencible el bot juega como un jugador medio (retardo e imprecisión)
+			if not args.has("invencible"):
+				juego.bot.habil = float(args.get("habil", 0.5))
 		juego.manual = _rapido or _auto
 		if DisplayServer.get_name() == "headless":
 			juego.dibujar = false
@@ -556,7 +592,14 @@ func _nivel_terminado(res: Dictionary) -> void:
 	var n: int = res["nivel"]
 	Datos.marcar_nivel(juego.dificultad, mini(n + 1, Niveles.TOTAL))
 	if _auto:
-		print("NIVEL %d COMPLETO  t=%.0fs  puntos=%d  balas_max=%d" % [n, juego.t_total, _puntos_total(), juego.balas.max_simultaneas])
+		var perdidas := 0
+		for jj in juego.jugadores:
+			perdidas += jj.muertes
+		print("NIVEL %d COMPLETO  t=%.0fs  puntos=%d  balas_max=%d  vacio_max=%.1fs  balas_media=%.0f  vidas_perdidas=%d  continues=%d  jefe=%.0fs" % [n, juego.t_total, _puntos_total(),
+			juego.balas.max_simultaneas, float(res.get("max_vacio", 0.0)), float(res.get("balas_media", 0.0)), perdidas - _muertes_antes, 2 - continues, float(res.get("t_jefe", 0.0))])
+		_muertes_antes = perdidas
+		_vacio_total = maxf(_vacio_total, float(res.get("max_vacio", 0.0)))
+		_medias.append(float(res.get("balas_media", 0.0)))
 		if n >= int(args.get("hasta", Niveles.TOTAL)) or n >= Niveles.TOTAL:
 			if n >= Niveles.TOTAL:
 				juego.iniciar_final()
@@ -609,13 +652,20 @@ func _tabla_resultados(p: Control, res: Dictionary, titulo: String) -> void:
 	grid.add_theme_constant_override("h_separation", 50)
 	grid.add_theme_constant_override("v_separation", 12)
 	p.add_child(grid)
-	for h in ["", "PUNTOS", "ROCE", "INJERTOS"]:
+	for h in ["", "PUNTOS", "ROCE", "INJERTOS", "CADENA", ""]:
 		grid.add_child(Estilo.etiqueta(h, 30, Estilo.TENUE))
 	for j in res["jugadores"]:
 		grid.add_child(Estilo.etiqueta(Jugador.NOMBRES[j["nave"]], 40, GR.UI_COLOR[j["raza"]]))
 		grid.add_child(Estilo.etiqueta("%09d" % int(j["puntos"]), 40, Estilo.TINTA, Estilo.mono()))
 		grid.add_child(Estilo.etiqueta(str(j["roces"]), 40, Estilo.TINTA, Estilo.mono()))
 		grid.add_child(Estilo.etiqueta(str(j["injertos"]), 40, Estilo.TINTA, Estilo.mono()))
+		grid.add_child(Estilo.etiqueta(str(j.get("cadena", 0)), 40, Estilo.TINTA, Estilo.mono()))
+		var med := []
+		if j.get("sin_golpe", false):
+			med.append("SIN GOLPE")
+		if j.get("sin_bomba", false):
+			med.append("SIN BOMBA")
+		grid.add_child(Estilo.etiqueta("  ".join(PackedStringArray(med)), 30, Estilo.NARANJA))
 
 
 func _puntos_total() -> int:
@@ -637,9 +687,13 @@ func _fin_partida(gano: bool) -> void:
 		puesto = Datos.agregar_record(_puntos_total(), j1.nave, j1.raza, juego.dificultad, juego.num, juego.jugadores.size())
 	if _auto:
 		_fin_auto = true
-		print("RESULTADO  nave=%s  nivel=%d  final=%s  puntos=%d  balas_max=%d  errores=%d  t_juego=%.0fs  t_real=%.0fs" % [
+		var media := 0.0
+		for m in _medias:
+			media += m
+		media /= maxf(_medias.size(), 1)
+		print("RESULTADO  nave=%s  nivel=%d  final=%s  puntos=%d  balas_max=%d  balas_media=%.0f  vacio_max=%.1fs  errores=%d  t_juego=%.0fs  t_real=%.0fs" % [
 			",".join(PackedStringArray(cfg_partida["naves"])), juego.num, "SI" if gano and juego.num >= Niveles.TOTAL else "NO",
-			_puntos_total(), juego.balas.max_simultaneas, juego.errores.size(), _t_juego, _t_real])
+			_puntos_total(), juego.balas.max_simultaneas, media, _vacio_total, juego.errores.size(), _t_juego, _t_real])
 		for e in juego.errores:
 			print("ERROR ", e)
 		if _capturas.is_empty():

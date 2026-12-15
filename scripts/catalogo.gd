@@ -29,6 +29,8 @@ const ENEMIGOS := {
 			{"p": "apuntado", "cd": 1.3, "n": 5, "ab": 50, "v": 160, "f": 1}]},
 	"imperio_vagon": {"fac": "imperio", "modelo": "imperio_vagon", "tam": 2.4, "hp": 40, "r": 20, "pts": 300,
 		"armas": [{"p": "apuntado", "cd": 2.6, "n": 1, "v": 140, "f": 0, "r": 8}]},
+	# ---------------------------------------------------------- peligro de escenario
+	"asteroide": {"fac": "roca", "modelo": "asteroide", "tam": 2.8, "hp": 34, "r": 22, "pts": 120, "clase": "roca", "armas": []},
 	# ---------------------------------------------------------- Marchitos (solo violetas)
 	"marchitos_dron": {"fac": "marchitos", "modelo": "marchitos_dron", "tam": 1.7, "hp": 8, "r": 14, "pts": 100,
 		"armas": [{"p": "seno", "cd": 2.2, "n": 1, "v": 140, "amp": 18, "f": 4}]},
@@ -238,11 +240,11 @@ static func jefe(clave: String, fac: String, acto := 1) -> Dictionary:
 			return {"nombre": "SINGULARIDAD", "modelo": "cristal_singularidad", "tam": 19.0, "fac": "cristal", "r": 60, "y": 200.0, "pts": 100000,
 				"piezas": cr, "final": true,
 				"fases": [
-					{"hp": 1400 * k, "t": 45.0, "mov": "vaiven", "armas": [{"p": "gravedad", "cd": 1.6, "n": 18, "v": 170, "g": 150, "f": 0, "centro": Vector2(315, 200)}]},
-					{"hp": 1500 * k, "t": 50.0, "mov": "vaiven", "armas": [arma("cristal", "espiral", 0.1), {"p": "gravedad", "cd": 2.4, "n": 22, "v": 190, "g": 170, "f": 2, "centro": Vector2(315, 420)}]},
+					{"hp": 1400 * k, "t": 45.0, "mov": "vaiven", "armas": [{"p": "gravedad", "cd": 1.6, "n": 18, "v": 170, "g": 150, "f": 0, "centro": Vector2(GR.ANCHO * 0.5, 200)}]},
+					{"hp": 1500 * k, "t": 50.0, "mov": "vaiven", "armas": [arma("cristal", "espiral", 0.1), {"p": "gravedad", "cd": 2.4, "n": 22, "v": 190, "g": 170, "f": 2, "centro": Vector2(GR.ANCHO * 0.5, 420)}]},
 					{"hp": 1600 * k, "t": 50.0, "mov": "vaiven", "armas": [{"p": "flor", "cd": 0.8, "petalos": 8, "por": 4, "v": 120, "f": 1, "giro": -30}, arma("cristal", "laser", 2.0)]},
 					{"hp": 1800 * k, "t": 60.0, "mov": "vaiven", "armas": [{"p": "espiral_doble", "cd": 0.09, "brazos": 4, "paso": 9, "v": 140, "f": 1},
-						{"p": "gravedad", "cd": 2.0, "n": 20, "v": 200, "g": 190, "f": 0, "centro": Vector2(315, 330)}, {"p": "cortina", "cd": 4.4, "rayos": 3, "ancho": 10, "v": 120, "f": 2}]},
+						{"p": "gravedad", "cd": 2.0, "n": 20, "v": 200, "g": 190, "f": 0, "centro": Vector2(GR.ANCHO * 0.5, 330)}, {"p": "cortina", "cd": 4.4, "rayos": 3, "ancho": 10, "v": 120, "f": 2}]},
 				]}
 	push_error("Jefe desconocido: " + clave)
 	return {}

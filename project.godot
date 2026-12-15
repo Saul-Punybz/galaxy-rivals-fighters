@@ -1,9 +1,9 @@
-; Galactic Rivals · Fighters — shooter vertical (spin-off original de Galactic Rivals)
+; Galaxy Rivals: Fighters — shooter vertical (spin-off original de Galactic Rivals)
 config_version=5
 
 [application]
 
-config/name="Galactic Rivals Fighters"
+config/name="Galaxy Rivals: Fighters"
 config/description="Shooter vertical de naves: Imperio Solar, Marchitos y Brotes."
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")

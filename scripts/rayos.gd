@@ -104,9 +104,12 @@ func dibujar() -> void:
 			var tt := float(r["t"]) - float(r["aviso"])
 			vida = minf(1.0, tt / 0.08) * minf(1.0, (d - tt) / 0.15 + 0.2)
 			ancho *= clampf(vida, 0.3, 1.0)
-		var o := GR.a3d(r["o"], 0.0)
+		var a2: Vector2 = r["o"]
+		largo = GR.recortar(a2, f, largo)
+		var o := GR.a3d(a2, 0.0)
+		var fin := GR.a3d(a2 + f * largo, 0.0)
+		var bz := fin - o
 		var bx := Vector3(-f.y * k, 0, f.x * zs) * ancho
-		var bz := Vector3(f.x * k, 0, f.y * zs) * largo
 		mi.transform = Transform3D(Basis(bx, Vector3.UP, bz), o)
 		var c: Color = r["color"]
 		mi.set_instance_shader_parameter("color", c)
