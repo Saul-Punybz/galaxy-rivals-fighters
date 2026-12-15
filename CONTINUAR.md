@@ -6,7 +6,25 @@ Shooter vertical tipo danmaku, spin-off original del RTS Galactic Rivals (Fronte
 - 12 niveles con final.
 - Firma del juego: injertos, roce y bomba con recarga.
 
-## ▶ PARA SEGUIR (15 dic, Versión de prueba 2)
+## ▶ PARA SEGUIR (15 dic, tarde) — pausado por Saul, se retoma después
+
+**Ya en `main`** (`--prueba`: 359 pasan, 0 fallan):
+- **Las 4 figuras:** al juntar una de cada color sube el `rango` (0..4) y cambia el arma de cada nave; se encienden en el HUD y se funden con la nave.
+- **Osario:** rayo permanente que carga pegado a la misma unidad, descarga y repite; misiles de hueso con alcance completo. **Carroñero:** serpientes.
+- **Brotes:** rayos de savia anchos y continuos (Semilla 2, Gran Tronco 3; más con el rango).
+- **Imperio:** Heraldo y Catedral con armas por rango.
+- **Escudos:** siempre visibles, 1 a 3 capas. Se empieza con 1 y solo se recarga con la mejora ESCUDO.
+
+**A medias, en la rama `reto`** (subida, SIN verificar, sale de la base vieja `464d7d2`; se une a `main` sin choques de texto): que el jugador no se sienta indestructible. Trae más presión, golpes más fuertes, anillos como arcos, embestidas y `scripts/medir.gd` (`--medir=jefes|bots|parado|salida`).
+
+Siguiente, en orden:
+1. Unir `main` en `reto`, correr `--prueba` y quitar `defensa_medida` (suponía la defensa nueva, que ya está en `main`).
+2. Metas en NORMAL: jugador parado muere en <25 s en el nivel 1; bot torpe pierde 1–2 vidas en el 1 y suele caer hacia el 3–4; bot bueno termina 1–4 perdiendo 1–3. Jefes: 30–50 s en el nivel 1 y 60–90 s en el 4 (ajustar `k_jefe`).
+3. La falla intermitente "nivel N real: siempre hay salida": arreglar el juego, no la prueba.
+4. Mirar Catedral en rangos 3 y 4 en captura. Remedir FPS: 59–60 a pantalla completa con todo, antes 87–95 (¿tope de vsync o bajón?).
+5. Abrirle el juego a Saul y preguntarle por la velocidad de las balas y la carga del Osario.
+
+## Versión de prueba 2 (15 dic, mañana)
 
 **Versión de prueba 2 = commit "Versión de prueba 2".** `--prueba`: `TOTAL  228 pasan · 0 fallan`. FPS (nivel 4, Catedral, ~125 balas): 120 a 1280×720 y 87–95 a pantalla completa nativa 3024×1898 (Mac M4).
 
