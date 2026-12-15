@@ -11,11 +11,11 @@ extends RefCounted
 ##              Gran Tronco (triples ráfagas desde el casco · foco convergen · vainas que revientan · se cura)
 
 const NAVES := {
-	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 2.6, "tam": 7.2, "escudo": 1, "recarga": 12.0, "k_jefe": 0.8, "cruce": 1.6},
+	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 2.6, "tam": 7.2, "escudo": 1, "recarga": 12.0, "k_jefe": 0.7, "cruce": 1.6},
 	"catedral": {"raza": "imperio", "vel": 205.0, "foco": 96.0, "hit": 3.4, "tam": 9.4, "escudo": 2, "recarga": 10.0, "k_jefe": 0.8, "cruce": 2.1},
-	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 2.3, "tam": 7.2, "escudo": 0, "recarga": 14.0, "k_jefe": 1.45, "cruce": 1.55},
-	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 14.0, "k_jefe": 1.1, "cruce": 2.05},
-	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 1.9, "tam": 6.9, "escudo": 0, "recarga": 14.0, "k_jefe": 0.75, "cruce": 1.5},
+	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 2.3, "tam": 7.2, "escudo": 0, "recarga": 14.0, "k_jefe": 1.1, "cruce": 1.55},
+	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 14.0, "k_jefe": 0.95, "cruce": 2.05},
+	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 1.9, "tam": 6.9, "escudo": 0, "recarga": 14.0, "k_jefe": 0.8, "cruce": 1.5},
 	"tronco": {"raza": "brotes", "vel": 225.0, "foco": 102.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 15.0, "k_jefe": 1.05, "cruce": 2.05},
 }
 const NOMBRES := {"heraldo": "HERALDO", "catedral": "CATEDRAL", "carronero": "CARROÑERO", "osario": "OSARIO", "semilla": "SEMILLA", "tronco": "GRAN TRONCO"}
@@ -537,10 +537,10 @@ func _disparar(dt: float) -> void:
 						r["dueno"] = idx
 				_volea += 1
 			if _cd <= 0.0:
-				_cd = 0.14
-				var c2 := Color(1.0, 0.76, 0.3, 0.85)
+				_cd = 0.09
+				var c2 := Color(1.0, 0.85, 0.45, 1.0)
 				for lado in [-1.0, 1.0]:
-					_bala(pos + Vector2(lado * 4.0, -24), ARRIBA, 860.0, Balas.GRANO, c2, 6.5, 2.6 + 0.3 * P)
+					_bala(pos + Vector2(lado * 3.0, -24), ARRIBA, 900.0, Balas.GRANO, c2, 4.6, (2.6 + 0.3 * P) * 0.09 / 0.14)
 				Sfx.play("tiro_imperio")
 		"carronero":
 			if _cd <= 0.0:
@@ -812,6 +812,10 @@ func activar_furia() -> void:
 			_rayo_furia["dueno"] = idx
 			_rayo_furia["estilo"] = "solar"
 			_rayo_furia["cancela"] = true
+			_rayo_furia["sigue_j"] = self
+			_rayo_furia["off"] = Vector2(0, -30)
+			# contra jefes, la columna quita ~12 % de la fase en toda su duración
+			_rayo_furia["jefe_frac"] = 0.12 / furia_t
 		"marchitos":
 			# Marea de la cripta: las balas enemigas se vuelven serpientes aliadas
 			var b: Balas = juego.balas
@@ -848,14 +852,17 @@ func _paso_furia(dt: float) -> void:
 				juego.balas.cancelar_rect(Rect2(pos.x - w * 1.4, 0, w * 2.8, pos.y))
 				var part2: Particulas = juego.particulas
 				if part2 != null:
-					for s2 in [-1.0, 1.0]:
-						# onda lateral: trazos de gas dorado que salen a los lados (no manchas redondas)
-						var yy := randf_range(0, pos.y - 40.0)
-						part2.chispa(Vector2(pos.x + s2 * w * 0.3, yy), Vector2(s2 * randf_range(500, 800), randf_range(-60, 20)), 40.0,
-							Color(1.0, 0.62, 0.22), 0.35)
-						if randf() < 0.3:
-							part2.gas(Vector2(pos.x + s2 * w * 0.45, yy), randf_range(26, 40), Color(1.0, 0.55, 0.18, 0.3), 0.4,
-								Vector2(s2 * randf_range(300, 450), -20), 1.0, 1.6)
+					# onda lateral: una cortina continua de gas dorado tenue pegada a los dos lados de la
+					# columna, que se abre hacia afuera (puffs solapados a lo largo de todo el alto)
+					var paso_y := 34.0
+					var desf := fmod(_furia_tick * 97.0, paso_y)
+					_furia_tick += dt
+					var yy := pos.y - 40.0 - desf
+					while yy > -20.0:
+						for s2 in [-1.0, 1.0]:
+							part2.gas(Vector2(pos.x + s2 * w * 0.42, yy), 44.0, Color(1.0, 0.58, 0.2, 0.16), 0.28,
+								Vector2(s2 * 260.0, 0), 1.0, 1.7)
+						yy -= paso_y
 				# se adelgaza al final y se apaga con brasas
 				if furia_t < 0.5:
 					_rayo_furia["ancho"] = float(_rayo_furia["ancho"]) * (1.0 - dt * 3.0)
@@ -913,6 +920,19 @@ func golpear(dano := 18.0) -> String:
 		Sfx.play("escudo")
 		juego.efectos.luz(pos, 60.0, Color(1.0, 0.5, 0.65), 0.3, 0.8)
 		return "escudo"
+	# APOYO protege: después del escudo, un acompañante se pone en medio y se pierde (estalla
+	# donde estaba y su ficha queda flotando para recuperarla)
+	if int(mejoras["apoyo"]) > 0 and not drones.is_empty():
+		var dr: Dictionary = drones[drones.size() - 1]
+		var pd := _pos_dron(dr)
+		mejoras["apoyo"] = int(mejoras["apoyo"]) - 1
+		_crear_drones()
+		invul = 0.8
+		Sfx.play("escudo")
+		juego.sacudir(2.0)
+		juego.efectos.explosion(pd, 40.0, raza, false)
+		juego.soltar_mejora("apoyo", pd)
+		return "apoyo"
 	var d := dano
 	if casco >= casco_max - 0.01:
 		d = minf(d, casco_max - 1.0)

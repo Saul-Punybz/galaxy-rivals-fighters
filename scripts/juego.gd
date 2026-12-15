@@ -368,7 +368,7 @@ func paso(dt: float) -> void:
 		var ent: Dictionary
 		if vit != "":
 			var bt := float(config.get("bomba_t", -1.0))
-			var mvx := sin(t_total * 0.7) * 0.15
+			var mvx := sin(t_total * 0.7) * 0.15 if not config.get("barrer", false) else signf(sin(t_total * 1.6))
 			if config.get("esquivar", false):
 				mvx = 0.3 * (1.0 if int(t_total / 0.9) % 2 == 0 else -1.0)
 			var fuego_v := bool(config.get("fuego", true))
@@ -414,6 +414,9 @@ func paso(dt: float) -> void:
 		k += 1
 	# rayos: siguen a su dueño
 	for r in rayos.lista:
+		if r.has("sigue_j"):
+			var jj: Jugador = r["sigue_j"]
+			r["o"] = jj.pos + (r["off"] as Vector2)
 		if r.has("sigue"):
 			var due: Enemigo = r["sigue"]
 			if due.muerto or due.fuera or (due.jefe and due.muriendo >= 0.0):
@@ -620,6 +623,10 @@ func _rayo_contra(r: Dictionary, e: Enemigo, dt: float) -> void:
 	if e.muerto or e.muriendo >= 0.0 or (e.jefe and e.invul > 50.0):
 		return
 	var dano := float(r["dps"]) * dt * fuerza * (_k_jefe(int(r["dueno"])) if e.jefe else 1.0)
+	if e.jefe and r.has("jefe_frac"):
+		if Rayos.distancia(r, e.pos) < e.r + float(r["ancho"]) * 2.2:
+			e.golpe_bomba(float(r["jefe_frac"]) * dt)
+		return
 	var ancho := float(r["ancho"])
 	for pz in e.piezas:
 		if pz["viva"]:
@@ -686,7 +693,11 @@ func enemigo_muerto(e: Enemigo, dueno: int) -> void:
 			balas.ficha(e.pos + Vector2(randf_range(-20, 20), randf_range(-20, 20)))
 		return
 	# los grandes sueltan reparación (+25 de casco)
-	if grande and not e.jefe and randf() < 0.6:
+	var rep_vivas := 0
+	for it2 in items:
+		if it2["tipo"] == "reparacion":
+			rep_vivas += 1
+	if grande and not e.jefe and rep_vivas < 2 and randf() < 0.35:
 		_soltar("reparacion", e.pos + Vector2(-20, 0))
 	if e.elite:
 		_soltar("injerto", e.pos, e.tipo_injerto())
@@ -903,8 +914,8 @@ func _nodo_item(tipo: String, sub: String) -> Node3D:
 	elif tipo == "chispa":
 		c = Color(0.7, 0.95, 1.0)
 	elif tipo == "reparacion":
-		# cruz verde clara
-		c = Color(0.45, 1.0, 0.6)
+		# cruz blanca con tinte menta (APOYO es un trío verde: la cruz no se confunde con él)
+		c = Color(0.85, 1.0, 0.9)
 		var bx := BoxMesh.new()
 		bx.size = Vector3(0.9, 0.3, 0.3)
 		mi.mesh = bx
@@ -1119,7 +1130,12 @@ func bomba(j: Jugador, kb: float) -> void:
 	for e in enemigos:
 		if e.muerto or e.muriendo >= 0.0 or e.pos.y < -30.0:
 			continue
-		e.recibir(dano * (0.35 if e.jefe else 1.0), e.pos, j.idx, 0.0, true)
+		if e.jefe:
+			# a un jefe la bomba le quita una parte fija de la fase: ~22 % (Imperio: 16 % al golpe y
+			# el resto lo hace la columna de luz mientras dura)
+			e.golpe_bomba(0.16 if j.raza == "imperio" else 0.22)
+		else:
+			e.recibir(dano, e.pos, j.idx, 0.0, true)
 	var cs: Array = GR.COLOR[j.raza]
 	var c0: Color = cs[0]
 	var c1: Color = cs[1]

@@ -12,7 +12,9 @@ const ESTRELLAS := preload("res://shaders/estrellas.gdshader")
 
 ## Paleta por nivel: nebulosa (3 colores), atmósfera del planeta, y extras
 const ARTE := {
-	1: {"neb": [Color(0.05, 0.2, 0.3), Color(0.34, 0.15, 0.06), Color(0.14, 0.06, 0.24)], "atmos": Color(0.45, 0.72, 1.0), "nubes": 0.45},
+	# nivel 1: oscuro y calmado (claridad: balas enemigas > jugador > enemigos > disparos > fondo)
+	1: {"neb": [Color(0.03, 0.08, 0.12), Color(0.1, 0.07, 0.05), Color(0.06, 0.04, 0.1)], "atmos": Color(0.3, 0.42, 0.55), "nubes": 0.12,
+		"calma": 0.55},
 	2: {"neb": [Color(0.3, 0.07, 0.18), Color(0.34, 0.2, 0.05), Color(0.06, 0.1, 0.26)], "atmos": Color(1.0, 0.6, 0.3), "planeta": "gigante",
 		"estructura": "astillero"},
 	3: {"neb": [Color(0.03, 0.12, 0.32), Color(0.02, 0.26, 0.28), Color(0.22, 0.08, 0.26)], "atmos": Color(0.4, 0.8, 1.0), "nubes": 0.55,
@@ -77,20 +79,22 @@ func armar(d: Dictionary, num: int) -> void:
 	_cielo.set_shader_parameter("neb_a", neb[0])
 	_cielo.set_shader_parameter("neb_b", neb[1])
 	_cielo.set_shader_parameter("neb_c", neb[2])
-	_cielo.set_shader_parameter("neb", 0.75)
+	# CLARIDAD: el fondo es lo menos brillante de la pantalla (calma < 1 lo apaga y desatura más)
+	var calma := float(arte.get("calma", 0.8))
+	_cielo.set_shader_parameter("neb", 0.75 * calma)
 	_cielo.set_shader_parameter("semilla", float(num) * 3.7)
 	_cielo.set_shader_parameter("escala_u", rc.size.x / rc.size.y * 0.6)
-	_cielo.set_shader_parameter("brillo", 0.42)
-	_cielo.set_shader_parameter("satura", 0.8)
-	_cielo.set_shader_parameter("gas", 0.5)
+	_cielo.set_shader_parameter("brillo", 0.42 * calma)
+	_cielo.set_shader_parameter("satura", 0.8 * calma)
+	_cielo.set_shader_parameter("gas", 0.5 * calma)
 	_cielo.render_priority = -10
 	q.material_override = _cielo
 	q.position = Vector3(rc.get_center().x, -70, rc.get_center().y)
 	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(q)
 	# dos capas de gas con paralaje (más cerca = más rápida y más tenue)
-	_capa_gas(-52.0, neb, 0.32, 1.6, float(num) * 1.3, 0.45, -9)
-	_capa_gas(-30.0, [neb[1], neb[2], neb[0]], 0.18, 2.6, float(num) * 2.9 + 4.0, 0.8, -7)
+	_capa_gas(-52.0, neb, 0.32 * calma, 1.6, float(num) * 1.3, 0.45, -9)
+	_capa_gas(-30.0, [neb[1], neb[2], neb[0]], 0.18 * calma, 2.6, float(num) * 2.9 + 4.0, 0.8, -7)
 	# estrella del sistema / nebulosa / vórtice
 	if d.has("nebulosa"):
 		_nebulosa(d["nebulosa"], GR.a3d(Vector2(GR.ANCHO * randf_range(0.25, 0.75), GR.ALTO * 0.3), -45), 26.0, 0.28, 0.8, false)
@@ -228,7 +232,11 @@ func _estrellas(n: int, tam: float, brillo: float, y: float) -> void:
 
 
 func _planeta(tipo: String, luna: bool, num: int) -> void:
-	var sup: Array = SUPERFICIE.get(tipo, SUPERFICIE["roca"])
+	var sup: Array = (SUPERFICIE.get(tipo, SUPERFICIE["roca"]) as Array).duplicate()
+	# planeta apagado: nunca más brillante que las naves
+	var apaga := float(arte.get("calma", 0.8))
+	for i in 4:
+		sup[i] = (sup[i] as Color) * apaga
 	var mi := MeshInstance3D.new()
 	var s := SphereMesh.new()
 	s.radius = 1.0

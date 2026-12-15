@@ -108,21 +108,25 @@ func explosion(p: Vector2, tam: float, fac: String, grande := false) -> void:
 		"cristal": humo = Color(0.12, 0.16, 0.24)
 	# anticipación (destello corto) → golpe (gas de la raza que se abre con borde definido y
 	# chispas) → disipación (humo oscuro que sube y la erosión se come el gas)
+	# los Marchitos: gas más oscuro y corto, para no tapar balas
+	var osc := 0.45 if fac == "marchitos" else 1.0
+	var dur := 0.6 if fac == "marchitos" else 1.0
 	var n := int(round((2 + (4 if grande else 0)) * cantidad))
 	for i in n:
 		var off := Vector2.from_angle(randf() * TAU) * randf() * tam * 0.3
-		gas(p + off, tam * randf_range(0.4, 0.7), humo, cs[1], 0.4, randf_range(0.9, 1.5) * (1.3 if grande else 1.0),
+		gas(p + off, tam * randf_range(0.4, 0.7), humo, Color(cs[1] * osc, 1.0), 0.4, randf_range(0.9, 1.5) * (1.3 if grande else 1.0) * dur,
 			off * randf_range(0.6, 1.4) + Vector2(0, -25), randf_range(0.2, 0.8), 1.8, 0.55)
 	if part != null:
 		var m := int(round((5 + (7 if grande else 0)) * cantidad))
 		for i in m:
 			var a := randf() * TAU
 			var off2 := Vector2.from_angle(a) * randf() * tam * 0.25
-			part.gas(p + off2, tam * randf_range(0.35, 0.6), (cs[0] as Color).lerp(cs[1], randf()) * 0.6, randf_range(0.35, 0.6) * (1.4 if grande else 1.0),
+			part.gas(p + off2, tam * randf_range(0.35, 0.6), (cs[0] as Color).lerp(cs[1], randf()) * 0.6 * osc, randf_range(0.35, 0.6) * (1.4 if grande else 1.0) * dur,
 				Vector2.from_angle(a) * randf_range(60, 200) * (1.5 if grande else 1.0), 1.0, 1.5)
 		for i in m + 2:
-			part.chispa(p, Vector2.from_angle(randf() * TAU) * randf_range(250, 600), tam * 0.35, (cs[0] as Color).lerp(Color.WHITE, 0.3), randf_range(0.2, 0.4))
-	luz(p, tam * 0.5, cs[0], 0.18 if not grande else 0.3, 0.6)
+			part.chispa(p, Vector2.from_angle(randf() * TAU) * randf_range(250, 600), tam * 0.35, (cs[0] as Color).lerp(Color.WHITE, 0.3 * osc), randf_range(0.2, 0.4) * dur)
+	if fac != "marchitos":
+		luz(p, tam * 0.5, cs[0], 0.18 if not grande else 0.3, 0.6)
 	var pal := Modelos.paleta(fac)
 	for i in int(round((3 + (8 if grande else 0)) * cantidad)):
 		escombro(p, tam * 0.08, pal["casco"] if i % 2 == 0 else pal["acento"], Vector2.from_angle(randf() * TAU) * randf_range(60, 220))

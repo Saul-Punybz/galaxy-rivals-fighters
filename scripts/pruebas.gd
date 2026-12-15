@@ -318,6 +318,9 @@ func _prueba_mejoras() -> void:
 	p.escudo = 0
 	p.invul = 0.0
 	p.perder_injerto()
+	# (los acompañantes de APOYO absorben antes; sin ellos en escena el golpe llega al casco)
+	var drones_g := p.drones
+	p.drones = []
 	var items0 := j.items.size()
 	var vidas0 := p.vidas
 	p.casco = 1.0
@@ -326,6 +329,8 @@ func _prueba_mejoras() -> void:
 	for t in Jugador.MEJORAS:
 		suma += int(p.mejoras[t])
 	ok("el golpe quita vida y un nivel de mejora", r == "vida" and p.vidas == vidas0 - 1 and suma == 15, "%s %d %d" % [r, p.vidas, suma])
+	if p.drones.is_empty():
+		p.drones = drones_g
 	ok("la mejora perdida queda flotando para recuperarla", j.items.size() == items0 + 1 and j.items[-1].get("flota", false))
 	var it: Dictionary = j.items[-1]
 	it["pos"] = p.pos
@@ -642,6 +647,8 @@ func _prueba_corrida_corta() -> void:
 		j.paso(GR.PASO)
 	ok("saltar al jefe lo hace aparecer", j.jefe_actual != null and j.estado == "jefe")
 	_fin(j)
+	_prueba_bomba_jefe()
+	_prueba_apoyo_protege()
 	var jf := _juego(["semilla"], 12)
 	jf.iniciar_final()
 	var emitido := [false]
@@ -788,3 +795,52 @@ func _camino_libre(j: Juego, disparo: Callable) -> float:
 			return t
 		t += DT
 	return -1.0
+
+
+## La bomba le quita a un jefe ~20–25 % de una fase (ni nada ni media fase)
+func _prueba_bomba_jefe() -> void:
+	for nave in ["catedral", "heraldo", "osario", "tronco"]:
+		var j := _juego([nave], 4)
+		j.saltar_a_jefe()
+		for k in 60 * 6:
+			j.paso(GR.PASO)
+		var e: Enemigo = j.jefe_actual
+		if e == null:
+			ok("bomba contra jefe (%s): hay jefe" % nave, false)
+			_fin(j)
+			continue
+		var p: Jugador = j.jugadores[0]
+		p.pos = Vector2(e.pos.x, GR.ALTO - 120.0)
+		var f0 := e.fase
+		var h0 := e.fase_hp
+		var maxh := e.fase_hpmax
+		p.activar_furia()
+		var t := 0.0
+		while t < p.furia_t + 0.1 and t < 6.0:
+			p.pos.x = e.pos.x
+			j.rayos.lista.size()
+			j.paso(GR.PASO)
+			t += GR.PASO
+		var quitado := (h0 - e.fase_hp) / maxf(maxh, 1.0) if e.fase == f0 else 1.0
+		ok("la bomba de %s quita 15–35 %% de una fase al jefe" % nave, quitado >= 0.15 and quitado <= 0.35, "%.0f %%" % (quitado * 100.0))
+		_fin(j)
+
+
+## APOYO absorbe un golpe después del escudo y antes del casco; su ficha queda flotando
+func _prueba_apoyo_protege() -> void:
+	var j := _juego(["heraldo"], 1)
+	var p: Jugador = j.jugadores[0]
+	p.subir_mejora("apoyo")
+	p.subir_mejora("apoyo")
+	p.escudo = 0
+	p.invul = 0.0
+	var c0 := p.casco
+	var n0 := j.items.size()
+	var r := p.golpear(20.0)
+	ok("APOYO absorbe el golpe antes del casco", r == "apoyo" and p.casco == c0 and int(p.mejoras["apoyo"]) == 1 and p.drones.size() == 1, "%s casco %.0f apoyo %d" % [r, p.casco, int(p.mejoras["apoyo"])])
+	ok("la ficha del acompañante perdido queda flotando", j.items.size() == n0 + 1)
+	p.invul = 0.0
+	p.golpear(20.0)
+	p.invul = 0.0
+	ok("sin APOYO el golpe va al casco", p.golpear(20.0) == "casco")
+	_fin(j)

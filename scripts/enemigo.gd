@@ -655,6 +655,16 @@ func recibir(dano: float, p: Vector2, dueno := -1, corrosion := 0.0, flash := tr
 	return true
 
 
+## Golpe de bomba a un jefe: quita una fracción fija de la fase, sin que lo absorban las piezas.
+func golpe_bomba(frac: float) -> void:
+	if muerto or muriendo >= 0.0 or not jefe or invul > 50.0:
+		return
+	var d := fase_hpmax * frac
+	fase_hp -= d
+	hp -= d
+	_pulso_flash()
+
+
 ## ¿Toca el círculo (p, radio) al cuerpo o a alguna pieza viva?
 func toca(p: Vector2, radio: float) -> bool:
 	if muerto or muriendo >= 0.0 or (jefe and invul > 50.0):
