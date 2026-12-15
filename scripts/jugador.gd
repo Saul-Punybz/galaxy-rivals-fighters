@@ -129,6 +129,10 @@ var _rayos_inj: Array = []
 var _sin_roce := 0.0
 var _furia_tick := 0.0
 var _vainas: Array = []
+var _savia: Array = []            # Brotes: rayos de savia sostenidos, uno por boca (savia_bocas)
+var _savia_ramas: Array = []      # rango 2+: ramas desde el blanco hacia otra unidad cercana
+var _savia_junta := 0.0           # 0 abiertos .. 1 juntos (foco)
+var _savia_flor := 0.0            # rango 4: segundos hasta el próximo estallido de espinas
 var aliados: Array = []           # Despojos levantados {pos, t, cd, nodo}
 var drones: Array = []            # Polen / Chispas {ang, cd, nodo}
 var bajas := 0                    # para levantar Despojos
@@ -435,6 +439,8 @@ func paso(dt: float, ent: Dictionary) -> void:
 		_carga = 0.0
 	if not (disparando and foco):
 		_quitar_rayo_foco()
+	if not disparando:
+		_quitar_savia()
 	if disparando and injerto != "":
 		_disparar_injerto(dt)
 	else:
@@ -446,6 +452,7 @@ func paso(dt: float, ent: Dictionary) -> void:
 
 func _apagar_rayos() -> void:
 	_quitar_rayo_foco()
+	_quitar_savia()
 	_quitar_rayos_injerto()
 	if not _rayo_furia.is_empty():
 		_rayo_furia["vivo"] = false
@@ -588,22 +595,22 @@ func _disparar(dt: float) -> void:
 					juego.efectos.corrosion(pos + Vector2(randf_range(-30, 30), -60 - randf() * 60), 30.0)
 				Sfx.play("tiro_marchitos")
 		"semilla":
-			if foco:
-				var o5 := pos + Vector2(0, -16)
-				if _rayo_foco.is_empty():
-					_rayo_foco = _rayo_propio(o5, ARRIBA, 3.0, 40.0 + 14.0 * P, Color(1.0, 0.18, 0.15))
-				_rayo_foco["o"] = o5
+			# dos rayos de savia a los lados (con foco se juntan en uno ancho) y abanico de espinas
+			_paso_savia(dt)
 			if _cd <= 0.0:
 				_cd = 0.075
 				_volea += 1
-				var n2 := 3 + 2 * P
+				var n2 := 3 + 2 * int((P + 1) / 2)          # 5, 5, 7, 7, 9: menos espinas y más grandes
 				var ab := deg_to_rad(64.0 if not foco else 7.0)
+				var d_esp := ESPINA_SEMILLA * (3.0 + 2.0 * P) / n2 * k_rango()
 				for k in n2:
 					var a2 := ARRIBA + (0.0 if n2 == 1 else lerpf(-ab * 0.5, ab * 0.5, float(k) / (n2 - 1)))
-					var c3 := Color(1.0, 0.25, 0.2, 0.42) if (k + _volea) % 3 != 0 else Color(1.0, 0.42, 0.65, 0.42)
-					_bala(pos + Vector2(0, -12), a2 + randf_range(-0.02, 0.02), 980.0, Balas.ESPINA, c3, 3.2, 1.25)
+					var c3 := Color(1.0, 0.25, 0.2, 0.5) if (k + _volea) % 3 != 0 else Color(1.0, 0.42, 0.65, 0.5)
+					_bala(pos + Vector2(0, -12), a2 + randf_range(-0.02, 0.02), 980.0, Balas.ESPINA, c3, 4.0, d_esp)
 				Sfx.play("tiro_brotes")
 		"tronco":
+			# tres rayos gruesos desde el casco (con foco convergen en un punto), espinas y vainas
+			_paso_savia(dt)
 			if _cd <= 0.0:
 				_cd = 0.16
 				var puntos_casco := [Vector2(-22, -4), Vector2(0, -26), Vector2(22, -4)]
@@ -612,11 +619,7 @@ func _disparar(dt: float) -> void:
 					var o6: Vector2 = pos + pc
 					var a3: float = ARRIBA + (pc.x * 0.008) if not foco else (foco_p - o6).angle()
 					for k in 3:
-						_bala(o6 + Vector2.from_angle(a3) * k * 14.0, a3, 900.0, Balas.ESPINA, Color(1.0, 0.22, 0.18, 0.7), 3.4, 1.4 + 0.25 * P)
-					if _volea % 2 == 0:
-						var r2: Dictionary = juego.rayos.nuevo(o6, a3, 700.0 if not foco else o6.distance_to(foco_p) + 200.0, 3.0, Color(1.0, 0.2, 0.2), 0.0, 0.08, false)
-						r2["dps"] = (2.0 + 0.6 * P) / 0.08
-						r2["dueno"] = idx
+						_bala(o6 + Vector2.from_angle(a3) * k * 14.0, a3, 900.0, Balas.ESPINA, Color(1.0, 0.22, 0.18, 0.75), 4.0, ESPINA_TRONCO * (1.4 + 0.25 * P) * k_rango())
 				_volea += 1
 				Sfx.play("tiro_brotes")
 			if _cd3 <= 0.0:
@@ -648,13 +651,194 @@ func _paso_vainas(dt: float) -> void:
 		v["pos"] = (v["pos"] as Vector2) + (v["vel"] as Vector2) * dt
 		if float(v["t"]) > 0.42:
 			for k in 10:
-				_bala(v["pos"], TAU * k / 10.0 + randf() * 0.2, 520.0, Balas.ESPINA, Color(1.0, 0.4, 0.6, 0.7), 3.4, 2.2)
+				_bala(v["pos"], TAU * k / 10.0 + randf() * 0.2, 520.0, Balas.ESPINA, Color(1.0, 0.4, 0.6, 0.75), 4.0, 2.2)
 			juego.efectos.luz(v["pos"], 26.0, Color(1.0, 0.4, 0.55), 0.18, 0.8)
 			_vainas.remove_at(i)
 			continue
 		if randf() < 0.5:
 			juego.efectos.luz(v["pos"], 10.0, Color(1.0, 0.35, 0.5), 0.12, 0.7)
 		i += 1
+
+
+# ---------------------------------------------------------------- Brotes: rayos de savia
+
+const SAVIA_ROJO := Color(1.0, 0.16, 0.12)
+const ESPINA_SEMILLA := 0.95      # daño de una volea de Semilla = esto × (3 + 2·potencia), repartido
+const ESPINA_TRONCO := 0.93
+
+
+## Cada rango pega más fuerte (rayos y espinas de los Brotes)
+func k_rango() -> float:
+	return 1.0 + 0.12 * rango
+
+
+## Bocas de los rayos de savia de la nave según ARMA, rango y foco:
+## [{o (desde pos), ang, ancho (px de choque; se dibuja 2,2×), dps, pulso, pulso_v, fil}].
+## Semilla: 2 a los lados (con foco se juntan en uno) · Gran Tronco: 3 desde el casco (con foco
+## convergen en un punto). Rango 1: un par más · rango 3: más anchos y trenzados (raíces).
+func savia_bocas() -> Array:
+	var out: Array = []
+	var P := float(potencia)
+	var kr := k_rango()
+	var kw := 1.3 if rango >= 3 else 1.0
+	var fil := 4 if rango >= 3 else (2 if nave == "semilla" else 3)
+	var k := _savia_junta
+	if nave == "semilla":
+		var d_abierto := (3.5 + 2.5 * (P - 1.0)) * kr
+		var d_foco := (41.0 + 11.75 * (P - 1.0)) * kr
+		# primero las bocas que no se juntan: al juntarse en foco solo sobra la última
+		if rango >= 1:
+			for lado in [-1.0, 1.0]:
+				out.append({"o": Vector2(lado * lerpf(50.0, 18.0, k), 2.0), "ang": ARRIBA + lado * lerpf(0.13, 0.0, k),
+					"ancho": 12.0 * kw, "dps": d_abierto * 0.6, "pulso": 0.12, "pulso_v": 11.0, "fil": 2})
+		if k >= 0.999:
+			out.append({"o": Vector2(0, -16), "ang": ARRIBA, "ancho": 26.0 * kw, "dps": d_foco * 2.0, "pulso": 0.1, "pulso_v": 9.0, "fil": fil + 1})
+		else:
+			for lado in [-1.0, 1.0]:
+				out.append({"o": Vector2(lado * lerpf(30.0, 0.0, k), lerpf(-6.0, -16.0, k)), "ang": ARRIBA + lado * lerpf(0.05, 0.0, k),
+					"ancho": lerpf(20.0, 26.0, k) * kw, "dps": lerpf(d_abierto, d_foco, k), "pulso": 0.1, "pulso_v": 9.0, "fil": fil})
+	elif nave == "tronco":
+		var fp := Vector2(0, -240)
+		var pts := [Vector2(-26, -10), Vector2(0, -44), Vector2(26, -10)]
+		if rango >= 1:
+			pts.append(Vector2(-44, 6))
+			pts.append(Vector2(44, 6))
+		for i in pts.size():
+			var pc: Vector2 = pts[i]
+			var abierto := ARRIBA + signf(pc.x) * (0.1 if absf(pc.x) < 30.0 else 0.2)
+			var centro := pc.x == 0.0
+			var exterior := i >= 3
+			var d := (5.5 + 1.0 * (P - 1.0)) if centro else (4.5 + 0.9 * (P - 1.0))
+			if exterior:
+				d *= 0.7
+			out.append({"o": pc, "ang": lerp_angle(abierto, (fp - pc).angle(), k),
+				"ancho": (16.0 if centro else (14.0 if not exterior else 10.0)) * kw, "dps": d * kr,
+				"pulso": 0.2, "pulso_v": 5.0 + i * 0.7, "fil": fil})
+	return out
+
+
+func _paso_savia(dt: float) -> void:
+	_savia_junta = move_toward(_savia_junta, 1.0 if foco else 0.0, dt * 7.0)
+	var bocas := savia_bocas()
+	while _savia.size() > bocas.size():
+		var sobra: Dictionary = _savia.pop_back()
+		sobra["vivo"] = false
+	for i in bocas.size():
+		var b: Dictionary = bocas[i]
+		var o: Vector2 = pos + (b["o"] as Vector2)
+		if i >= _savia.size() or not _savia[i]["vivo"]:
+			var nuevo: Dictionary = juego.rayos.nuevo(o, b["ang"], 1000.0, b["ancho"], SAVIA_ROJO, 0.0, -1.0, false)
+			nuevo["estilo"] = "savia"
+			nuevo["dueno"] = idx
+			if i >= _savia.size():
+				_savia.append(nuevo)
+			else:
+				_savia[i] = nuevo
+		var r: Dictionary = _savia[i]
+		r["o"] = o
+		r["ang"] = b["ang"]
+		r["ancho"] = b["ancho"]
+		r["dps"] = b["dps"]
+		r["pulso"] = b["pulso"]
+		r["pulso_v"] = b["pulso_v"]
+		r["fil"] = b["fil"]
+		r["rango"] = rango
+	_paso_ramas()
+	_paso_flor(dt)
+
+
+## ¿Este rayo está pegando ahora? Devuelve el punto de contacto o Vector2.INF.
+func _savia_pega(r: Dictionary) -> Vector2:
+	if r.has("golpe_t") and juego.rayos.reloj - float(r["golpe_t"]) < 0.06:
+		return (r["o"] as Vector2) + Vector2.from_angle(r["ang"]) * float(r["golpe_d"])
+	return Vector2.INF
+
+
+## Rango 2+: cada rayo que pega se ramifica hacia la unidad más cercana al punto de contacto.
+func _paso_ramas() -> void:
+	var quiere: Array = []
+	if rango >= 2:
+		for r in _savia:
+			var hit := _savia_pega(r)
+			if hit.x == INF:
+				continue
+			var mejor: Vector2 = Vector2.INF
+			var bd := 300.0 * 300.0
+			for e in juego.enemigos:
+				if e.muerto or e.muriendo >= 0.0 or e.pos.y < -20.0 or (e.jefe and e.invul > 50.0):
+					continue
+				if Rayos.distancia(r, e.pos) < e.r + float(r["ancho"]):
+					continue
+				var d2: float = hit.distance_squared_to(e.pos)
+				if d2 < bd:
+					bd = d2
+					mejor = e.pos
+			if mejor.x != INF:
+				quiere.append([hit, mejor, r])
+	while _savia_ramas.size() > quiere.size():
+		var sobra: Dictionary = _savia_ramas.pop_back()
+		sobra["vivo"] = false
+	for i in quiere.size():
+		var hit: Vector2 = quiere[i][0]
+		var dst: Vector2 = quiere[i][1]
+		var padre: Dictionary = quiere[i][2]
+		if i >= _savia_ramas.size() or not _savia_ramas[i]["vivo"]:
+			var nuevo: Dictionary = juego.rayos.nuevo(hit, (dst - hit).angle(), hit.distance_to(dst), 6.0, SAVIA_ROJO, 0.0, -1.0, false)
+			nuevo["estilo"] = "savia"
+			nuevo["dueno"] = idx
+			if i >= _savia_ramas.size():
+				_savia_ramas.append(nuevo)
+			else:
+				_savia_ramas[i] = nuevo
+		var rr: Dictionary = _savia_ramas[i]
+		rr["o"] = hit
+		rr["ang"] = (dst - hit).angle()
+		rr["largo"] = hit.distance_to(dst) + 10.0
+		rr["ancho"] = float(padre["ancho"]) * 0.6
+		rr["dps"] = float(padre["dps"]) * 0.35
+		rr["pulso"] = 0.25
+		rr["pulso_v"] = 13.0
+		rr["fil"] = 2
+		rr["rango"] = rango
+
+
+## Rango 4: cada pocos segundos el punto de contacto florece en un estallido de espinas.
+func _paso_flor(dt: float) -> void:
+	_savia_flor = maxf(0.0, _savia_flor - dt)
+	if rango < 4 or _savia_flor > 0.0:
+		return
+	var hit := Vector2.INF
+	for r in _savia:
+		var h := _savia_pega(r)
+		if h.x != INF and (hit.x == INF or h.y > hit.y):
+			hit = h
+	if hit.x == INF:
+		return
+	_savia_flor = 2.4 if nave == "semilla" else 2.8
+	var n := 12 if nave == "semilla" else 16
+	var desde := pos + (hit - pos) / ESC                   # _bala vuelve a escalar desde pos
+	for k in n:
+		var c := Color(1.0, 0.36, 0.55, 0.9) if k % 2 == 0 else Color(1.0, 0.2, 0.18, 0.9)
+		_bala(desde, TAU * (k + 0.5) / n + randf_range(-0.06, 0.06), 430.0, Balas.ESPINA, c, 6.0, 3.0)
+	if juego.dibujar:
+		# flor de gas: pétalos rojos y rosados que se abren desde el punto de contacto (por debajo)
+		juego.efectos.gas(hit, 90.0, Color(0.7, 0.06, 0.12), Color(1.0, 0.4, 0.55), 0.25, 0.6, Vector2(0, -20), -2.0, 2.4, 0.45)
+		if juego.particulas != null:
+			for k in 8:
+				var dir := Vector2.from_angle(TAU * k / 8.0 + randf_range(-0.2, 0.2))
+				juego.particulas.gas(hit + dir * 34.0, randf_range(36, 52), Color(1.0, 0.18 if k % 2 == 0 else 0.4, 0.32, 0.42),
+					randf_range(0.45, 0.7), dir * randf_range(110, 170), -2.0, 1.6)
+	Sfx.play("tiro_brotes")
+
+
+func _quitar_savia() -> void:
+	for r in _savia:
+		r["vivo"] = false
+	_savia.clear()
+	for r in _savia_ramas:
+		r["vivo"] = false
+	_savia_ramas.clear()
+	_savia_junta = 0.0
 
 
 func _paso_drones(dt: float) -> void:

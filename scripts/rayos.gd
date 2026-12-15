@@ -15,6 +15,7 @@ var _mat: ShaderMaterial
 var _quad: QuadMesh
 var part: Particulas                  # bocas encendidas y quemaduras en el punto de contacto
 var reloj := 0.0
+var _mat_savia: ShaderMaterial         # estilo "savia" (Brotes): material propio, por debajo de las naves
 
 
 func _ready() -> void:
@@ -26,6 +27,9 @@ func _ready() -> void:
 	_quad.size = Vector2(1, 1)
 	_quad.center_offset = Vector3(0, 0, 0.5)
 	_quad.material = _mat
+	_mat_savia = ShaderMaterial.new()
+	_mat_savia.shader = load("res://shaders/rayo_savia.gdshader")
+	_mat_savia.render_priority = 0
 
 
 func nuevo(o: Vector2, ang: float, largo: float, ancho: float, color: Color, aviso := 0.0, dur := 1.0, enemigo := true) -> Dictionary:
@@ -122,6 +126,11 @@ func dibujar() -> void:
 		if pega:
 			largo = minf(largo, float(r["golpe_d"]))
 		var solar := String(r.get("estilo", "")) == "solar"
+		var savia := String(r.get("estilo", "")) == "savia"
+		mi.material_override = _mat_savia if savia else null
+		if savia:
+			_dibujar_savia(mi, r, a2, f, GR.recortar(a2, f, float(r["largo"])), pega)
+			continue
 		if part != null:
 			var c0: Color = r["color"]
 			var w0: float = float(r["ancho"])
@@ -147,3 +156,44 @@ func dibujar() -> void:
 		if not r.has("sem"):
 			r["sem"] = randf()
 		mi.set_instance_shader_parameter("estado", Vector4((2.0 if solar else 1.0) if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if r["enemigo"] else 0.75), largo, r["sem"]))
+
+
+## Rayo de savia (Brotes): sostenido, pulsa de grosor, no se corta en el blanco (atraviesa) y deja
+## gas rojo donde pega. r["pulso"] = amplitud del pulso de grosor · r["rango"] · r["fil"] = filamentos.
+const SAVIA_H := -4.0
+
+
+func _dibujar_savia(mi: MeshInstance3D, r: Dictionary, a2: Vector2, f: Vector2, largo: float, pega: bool) -> void:
+	var on := activo(r)
+	if not r.has("sem"):
+		r["sem"] = randf()
+	var sem: float = r["sem"]
+	var edad := float(r["t"]) - float(r["aviso"])
+	var crece := clampf(edad / 0.12, 0.15, 1.0)
+	var pulso := 1.0 + float(r.get("pulso", 0.1)) * sin(reloj * float(r.get("pulso_v", 8.0)) + sem * TAU)
+	var ancho := float(r["ancho"]) * 2.2 * crece * pulso
+	var vida := 1.0
+	var d: float = r["dur"]
+	if d > 0.0:
+		vida = clampf((d - edad) / 0.12, 0.0, 1.0)
+		ancho *= maxf(vida, 0.3)
+	var c: Color = r["color"]
+	if part != null and on and pega:
+		# gas rojo donde pega (atraviesa: el rayo sigue hasta el borde)
+		var pc := a2 + f * float(r["golpe_d"])
+		if randf() < 0.22:
+			part.gas(pc + Vector2(randf_range(-0.3, 0.3), randf_range(-0.3, 0.3)) * ancho, minf(ancho * randf_range(0.5, 0.8), 34.0),
+				Color(0.75, randf_range(0.06, 0.16), randf_range(0.08, 0.16), 0.4), randf_range(0.3, 0.5),
+				Vector2(randf_range(-40, 40), randf_range(-70, -20)), -2.0, 1.6)
+		if randf() < 0.5:
+			part.marca(pc, minf(ancho * 0.35 + 6.0, 22.0), Color(0.85, 0.12, 0.16), 0.3, Particulas.ASCUA, -2.0)
+	var k := GR.K
+	var zs := GR.zs()
+	# un poco por debajo del plano del juego: las naves y el jefe lo tapan (la profundidad decide)
+	var o := GR.a3d(a2, SAVIA_H)
+	var fin := GR.a3d(a2 + f * largo, SAVIA_H)
+	var bx := Vector3(-f.y * k, 0, f.x * zs) * ancho
+	mi.transform = Transform3D(Basis(bx, Vector3.UP, fin - o), o)
+	mi.set_instance_shader_parameter("color", c)
+	mi.set_instance_shader_parameter("estado", Vector4(1.0 if on else 0.0, vida * float(r.get("k_vis", 1.0)), largo, sem))
+	mi.set_instance_shader_parameter("savia", Vector4(float(r.get("rango", 0)), float(r.get("fil", 2)), 0.0, 0.0))

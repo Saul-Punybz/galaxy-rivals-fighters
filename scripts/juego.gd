@@ -109,6 +109,7 @@ func iniciar(cfg: Dictionary) -> void:
 		j.asistido = dificultad == "asistido"
 		j.vidas_max = int(DIFICULTAD[dificultad]["vidas"])
 		j.vidas = j.vidas_max
+		j.rango = clampi(int(cfg.get("rango", 0)), 0, Jugador.RANGO_MAX)
 		var n: int = (cfg["naves"] as Array).size()
 		j.pos = Vector2(GR.ANCHO * (i + 1) / (n + 1), 760)
 		jugadores.append(j)

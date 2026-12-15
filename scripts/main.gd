@@ -139,6 +139,8 @@ func _empezar_directo() -> void:
 		disps.append("pad:%d" % (i - 1))
 	cfg_partida = {"naves": naves, "disps": disps, "dificultad": String(args.get("dificultad", "normal")),
 		"nivel": int(args.get("nivel", 1)), "invencible": args.has("invencible"), "jefe": args.has("jefe")}
+	if args.has("rango"):
+		cfg_partida["rango"] = int(args["rango"])         # rango del arma de salida (0..4), para capturas
 	# vitrinas para revisar efectos de cerca (con --captura)
 	if args.has("vitrina-armas"):
 		cfg_partida["vitrina"] = "armas"
