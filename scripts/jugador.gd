@@ -11,12 +11,12 @@ extends RefCounted
 ##              Gran Tronco (triples ráfagas desde el casco · foco convergen · vainas que revientan · se cura)
 
 const NAVES := {
-	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 2.6, "tam": 7.2, "escudo": 1, "recarga": 12.0, "k_jefe": 0.8},
-	"catedral": {"raza": "imperio", "vel": 205.0, "foco": 96.0, "hit": 3.4, "tam": 9.4, "escudo": 2, "recarga": 10.0, "k_jefe": 0.8},
-	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 2.3, "tam": 7.2, "escudo": 0, "recarga": 14.0, "k_jefe": 1.25},
-	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 14.0, "k_jefe": 1.1},
-	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 1.9, "tam": 6.9, "escudo": 0, "recarga": 14.0, "k_jefe": 0.9},
-	"tronco": {"raza": "brotes", "vel": 225.0, "foco": 102.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 15.0, "k_jefe": 0.9},
+	"heraldo": {"raza": "imperio", "vel": 255.0, "foco": 112.0, "hit": 2.6, "tam": 7.2, "escudo": 1, "recarga": 12.0, "k_jefe": 0.8, "cruce": 1.6},
+	"catedral": {"raza": "imperio", "vel": 205.0, "foco": 96.0, "hit": 3.4, "tam": 9.4, "escudo": 2, "recarga": 10.0, "k_jefe": 0.8, "cruce": 2.1},
+	"carronero": {"raza": "marchitos", "vel": 290.0, "foco": 128.0, "hit": 2.3, "tam": 7.2, "escudo": 0, "recarga": 14.0, "k_jefe": 1.45, "cruce": 1.55},
+	"osario": {"raza": "marchitos", "vel": 220.0, "foco": 100.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 14.0, "k_jefe": 1.1, "cruce": 2.05},
+	"semilla": {"raza": "brotes", "vel": 340.0, "foco": 150.0, "hit": 1.9, "tam": 6.9, "escudo": 0, "recarga": 14.0, "k_jefe": 0.75, "cruce": 1.5},
+	"tronco": {"raza": "brotes", "vel": 225.0, "foco": 102.0, "hit": 3.1, "tam": 9.2, "escudo": 0, "recarga": 15.0, "k_jefe": 1.05, "cruce": 2.05},
 }
 const NOMBRES := {"heraldo": "HERALDO", "catedral": "CATEDRAL", "carronero": "CARROÑERO", "osario": "OSARIO", "semilla": "SEMILLA", "tronco": "GRAN TRONCO"}
 const POR_RAZA := {"imperio": ["heraldo", "catedral"], "marchitos": ["carronero", "osario"], "brotes": ["semilla", "tronco"]}
@@ -133,7 +133,10 @@ func _init(j, i: int, nave_: String) -> void:
 	juego = j
 	idx = i
 	nave = nave_
-	cfg = NAVES[nave]
+	cfg = NAVES[nave].duplicate()
+	# velocidad por tiempo de cruce del campo (respuesta inmediata, sin inercia); foco ~40 %
+	cfg["vel"] = GR.ANCHO / float(cfg.get("cruce", 1.8))
+	cfg["foco"] = float(cfg["vel"]) * 0.42
 	raza = cfg["raza"]
 	escudo = escudo_max()
 	casco_max = float(CASCO.get(nave, 100.0))
@@ -265,7 +268,7 @@ func actualizar_nodo(t: float) -> void:
 		return
 	nodo.visible = vivo and (invul <= 0.0 or fmod(t, 0.12) < 0.08 or furia_t > 0.0)
 	nodo.position = GR.a3d(pos, 0.0)
-	_alabeo = lerpf(_alabeo, -_mv.x * 0.5, 0.18)
+	_alabeo = lerpf(_alabeo, -_mv.x * 0.7, 0.22)        # alabeo claro al ir de lado, vuelta suave
 	if modelo != null:
 		modelo.rotation.z = _alabeo
 		if esquiva_t > 0.0:

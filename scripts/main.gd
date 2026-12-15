@@ -40,6 +40,8 @@ func _ready() -> void:
 	get_tree().root.theme = Estilo.tema()
 	capa = CanvasLayer.new()
 	add_child(capa)
+	if args.has("auto") or args.has("captura") or args.has("vitrina-armas") or args.has("vitrina-titan"):
+		Datos.solo_lectura = true
 	if args.has("prueba"):
 		var p := Pruebas.new()
 		var fallas: int = await p.correr(self)

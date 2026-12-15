@@ -402,11 +402,20 @@ func _mover(dt: float) -> void:
 
 
 func _armas(dt: float, lista: Array, o: Vector2) -> void:
+	# jefe: ráfagas de ~3.2 s con pausas de ~1.3 s para respirar y reacomodarse
+	if jefe and not inter and fmod(fase_t, 4.5) > 3.2:
+		return
 	for a in lista:
 		a["cd"] = float(a["cd"]) - dt * float(juego.cad_k) * (1.3 if jefe else 1.0)
 		if float(a["cd"]) > 0.0:
 			continue
 		var w: Dictionary = a["w"]
+		if not jefe and String(w["p"]) not in ["invocar", "reanimar"]:
+			var desde0: Vector2 = o + (w.get("off", Vector2.ZERO) as Vector2)
+			# nada dispara a menos de 25 % del alto del jugador; turnos: no disparan todos a la vez
+			if desde0.y > (juego.objetivo(desde0) as Vector2).y - GR.ALTO * 0.25 or not juego.pedir_turno():
+				a["cd"] = randf_range(0.08, 0.25)
+				continue
 		a["cd"] = float(w["cd"])
 		var desde: Vector2 = o + (w.get("off", Vector2.ZERO) as Vector2)
 		match String(w["p"]):

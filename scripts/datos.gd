@@ -18,6 +18,7 @@ static var vol_musica := 0.5
 static var ultima_nave := "heraldo"
 static var ultima_dificultad := "normal"
 static var ruta_records := RECORDS       # las pruebas usan otra ruta
+static var solo_lectura := false         # --auto, --captura y vitrinas: no se escribe nada en user://
 
 
 static func cargar_opciones() -> void:
@@ -37,7 +38,7 @@ static func cargar_opciones() -> void:
 
 
 static func guardar_opciones() -> void:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or solo_lectura:
 		return                           # las pruebas no tocan los ajustes del jugador
 	var c := ConfigFile.new()
 	c.set_value("video", "calidad", calidad)
@@ -61,6 +62,8 @@ static func _leer(ruta: String, defecto):
 
 
 static func _escribir(ruta: String, dato) -> bool:
+	if solo_lectura:
+		return false
 	var f := FileAccess.open(ruta, FileAccess.WRITE)
 	if f == null:
 		return false

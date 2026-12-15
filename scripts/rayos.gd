@@ -35,6 +35,14 @@ func nuevo(o: Vector2, ang: float, largo: float, ancho: float, color: Color, avi
 	return r
 
 
+## ¿Hay un rayo enemigo apuntado (no de amarre) vivo o avisando?
+func hay_enemigo_apuntado() -> bool:
+	for r in lista:
+		if r["vivo"] and r["enemigo"] and not r["amarre"] and float(r["largo"]) < GR.ALTO * 1.5 and absf(float(r["ang"]) - PI * 0.5) > 0.01:
+			return true
+	return false
+
+
 func activo(r: Dictionary) -> bool:
 	return r["vivo"] and float(r["t"]) >= float(r["aviso"])
 

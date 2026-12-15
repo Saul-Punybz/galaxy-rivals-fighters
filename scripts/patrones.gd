@@ -10,6 +10,13 @@ extends RefCounted
 ## Patrones: apuntado · anillo · espiral · espiral_doble · muro · lluvia · seno · racimo ·
 ## gravedad · laser · barrido · rafaga · flor · rejilla · retardo · amarre · relampago · cortina
 
+## Regla dura de NORMAL: todo patrón deja un paso de al menos 3 anchos visibles de la nave pesada
+## (la Catedral mide ~0.6 de su largo de ancho). Muros, rejillas y anillos abren ese hueco cerca
+## del jugador; los rayos apuntados no se juntan (nunca dos que encierren).
+static func paso_min() -> float:
+	return 3.0 * 9.4 * 0.6 / GR.K
+
+
 const NOMBRES := ["apuntado", "anillo", "espiral", "espiral_doble", "muro", "lluvia", "seno", "racimo",
 	"gravedad", "laser", "barrido", "rafaga", "flor", "rejilla", "retardo", "amarre", "relampago", "cortina"]
 
@@ -58,8 +65,14 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 			var n := _n(juego, w, 16)
 			var off := float(est.get("rot", randf() * TAU))
 			est["rot"] = off + deg_to_rad(float(w.get("paso", 7.0)))
+			# hueco ancho hacia donde está el jugador (corrido un poco al azar): se ve venir
+			var dist := maxf(o.distance_to(obj), 200.0)
+			var a_hueco := a_obj + randf_range(-0.35, 0.35)
+			var medio := paso_min() * 0.5 / dist + 0.04
 			for k in n:
 				var a := off + TAU * k / n
+				if absf(angle_difference(a, a_hueco)) < medio:
+					continue
 				var i := b.enemiga(o, Vector2.from_angle(a) * v, forma, col, r)
 				if i >= 0:
 					b.ene.giro[i] = deg_to_rad(float(w.get("giro", 0.0)))
@@ -78,7 +91,7 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 					hechas += int(b.enemiga(o, Vector2.from_angle(a2) * v * 0.85, forma, _color(juego, faccion, {"c": 1 - int(w.get("c", 0))}), r) >= 0)
 		"muro":
 			var n := _n(juego, w, 18)
-			var hueco := float(w.get("hueco", 90.0))
+			var hueco := maxf(float(w.get("hueco", 90.0)), paso_min())
 			var hx := clampf(obj.x + randf_range(-60, 60), 60, GR.ANCHO - 60)
 			for k in n:
 				var x := GR.ANCHO * (k + 0.5) / n
@@ -138,6 +151,8 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 					b.ene.giro[i] = deg_to_rad(float(w.get("giro", 25.0)))
 					hechas += 1
 		"laser", "barrido", "amarre":
+			if w["p"] != "amarre" and juego.rayos.hay_enemigo_apuntado():
+				return 0                  # nunca dos rayos a la vez: no encierran
 			var ang := a_obj if w.get("apunta", true) else deg_to_rad(float(w.get("ang", 90.0)))
 			var aviso := float(w.get("aviso", 0.9)) / maxf(float(juego.vel_k), 0.5)
 			var ry: Dictionary = juego.rayos.nuevo(o, ang, float(w.get("largo", 1100.0)), float(w.get("ancho", 10.0)), col,
@@ -178,9 +193,13 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 			var x0 := fposmod(float(est.get("x", 0.0)), sep)
 			est["x"] = x0 + sep * 0.5
 			var filas := int(w.get("filas", 1))
+			var hx2 := clampf(obj.x + randf_range(-120, 120), paso_min() * 0.5, GR.ANCHO - paso_min() * 0.5)
 			for f in filas:
 				for k in int(GR.ANCHO / sep) + 1:
-					hechas += int(b.enemiga(Vector2(x0 + k * sep, o.y - f * sep), Vector2(0, v), forma, col, r) >= 0)
+					var x := x0 + k * sep
+					if absf(x - hx2) < paso_min() * 0.5:
+						continue
+					hechas += int(b.enemiga(Vector2(x, o.y - f * sep), Vector2(0, v), forma, col, r) >= 0)
 			for k in n:
 				var a := PI * 0.5 + (k - n * 0.5) * 0.12
 				hechas += int(b.enemiga(o, Vector2.from_angle(a) * v * 1.2, 2, _color(juego, faccion, {"c": 1}), r) >= 0)
@@ -206,10 +225,18 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 				hechas += int(b.enemiga(p, Vector2(0, v), 1, col, r) >= 0)
 		"cortina":
 			var n := int(w.get("rayos", 3))
-			var xs: Array = []
-			for k in n:
-				xs.append(randf_range(40, GR.ANCHO - 40))
-			xs.append(clampf(obj.x, 30, GR.ANCHO - 30))
+			# rayos verticales separados al menos 1.3 pasos entre sí: siempre queda por dónde ir
+			var xs: Array = [clampf(obj.x, 30, GR.ANCHO - 30)]
+			var intentos := 0
+			while xs.size() < n + 1 and intentos < 40:
+				intentos += 1
+				var x := randf_range(40, GR.ANCHO - 40)
+				var lejos := true
+				for x2 in xs:
+					if absf(x - float(x2)) < paso_min() * 1.3:
+						lejos = false
+				if lejos:
+					xs.append(x)
 			for x in xs:
 				juego.rayos.nuevo(Vector2(x, 0), PI * 0.5, GR.ALTO + 50.0, float(w.get("ancho", 12.0)), col, float(w.get("aviso", 1.1)), float(w.get("dur", 0.8)), true)
 				hechas += 1

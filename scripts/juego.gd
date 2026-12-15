@@ -188,7 +188,8 @@ func _armar_vista() -> void:
 	mundo.add_child(rayos)
 	balas = Balas.new()
 	balas.juego = self
-	balas.tope_enemigas = [1800, Balas.MAX_ENEMIGAS, Balas.MAX_ENEMIGAS][calidad]
+	_tope_calidad = [1800, Balas.MAX_ENEMIGAS, Balas.MAX_ENEMIGAS][calidad]
+	balas.tope_enemigas = _tope_calidad
 	mundo.add_child(balas)
 	tex_vista = TextureRect.new()
 	tex_vista.texture = vista.get_texture()
@@ -343,6 +344,8 @@ func paso(dt: float) -> void:
 		_lento_t -= dt
 		dt *= 0.4
 	_apuntadas = maxf(0.0, _apuntadas - dt * float(DIFICULTAD[dificultad]["apuntadas"]))
+	_turno = maxf(0.0, _turno - dt)
+	balas.tope_enemigas = mini(_tope_calidad, tope_fuego())
 	t_total += dt
 	if estado == "final":
 		fondo.paso(dt, Enemigo.SCROLL * (1.0 + final_t * 1.5))
@@ -467,7 +470,7 @@ func _director(dt: float) -> void:
 
 
 ## Vida extra por tipo de jefe (medido con el bot medio: jefe del nivel 1 en ~30-50 s)
-const VIDA_JEFE := {"plataforma": 2.0}
+const VIDA_JEFE := {"plataforma": 2.2, "titan": 1.25}
 
 
 func _escalar_jefe(e: Enemigo) -> void:
@@ -767,6 +770,28 @@ func sonar_disparo_enemigo(_fac: String) -> void:
 
 
 ## Cuántas balas apuntadas al jugador se pueden disparar ahora (tope por segundo según dificultad)
+## Tope de balas enemigas en pantalla (NORMAL: nivel 1 ~60, nivel 4 ~110, Titán ~140): se baja
+## el fuego simultáneo, no la acción.
+const TOPE_FUEGO_K := {"asistido": 0.7, "normal": 1.0, "duro": 1.6}
+var _tope_calidad := Balas.MAX_ENEMIGAS
+var _turno := 0.0
+
+
+func tope_fuego() -> int:
+	var base := lerpf(60.0, 110.0, clampf((num - 1) / 3.0, 0.0, 1.0)) + maxf(0.0, num - 4.0) * 4.0
+	if jefe_actual != null and is_instance_valid(jefe_actual) and jefe_actual.titan():
+		base = 140.0
+	return int(base * float(TOPE_FUEGO_K.get(dificultad, 1.0)))
+
+
+## Turnos entre enemigos comunes: cada disparo ocupa ~0.12 s (NORMAL) antes del siguiente
+func pedir_turno() -> bool:
+	if _turno > 0.0:
+		return false
+	_turno = {"asistido": 0.2, "normal": 0.12, "duro": 0.05}.get(dificultad, 0.12)
+	return true
+
+
 func cupo_apuntado(n: int) -> int:
 	var tope := float(DIFICULTAD[dificultad]["apuntadas"]) * 1.2
 	var libre := int(tope - _apuntadas)

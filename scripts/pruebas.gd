@@ -55,7 +55,10 @@ func correr(main: Node) -> int:
 	_prueba_records()
 	_prueba_seleccion()
 	_prueba_corrida_corta()
+	_prueba_paso_libre()
 	await _prueba_pantallas()
+	if FileAccess.file_exists(Datos.ruta_records):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Datos.ruta_records))
 	print("TOTAL  %d pasan · %d fallan" % [_pasa, _falla])
 	return _falla
 
@@ -136,7 +139,7 @@ func _prueba_patrones() -> void:
 		ok("patrón %s genera balas o rayos (%d)" % [nombre, n], n > 0 and hay)
 	j.balas.vaciar()
 	var n2 := Patrones.disparar(j, "imperio", Vector2(315, 200), {"p": "anillo", "n": 20, "v": 100}, {})
-	ok("anillo de 20 crea 20 balas", n2 == 20 and j.balas.ene.n == 20, str(j.balas.ene.n))
+	ok("anillo de 20 crea 20 balas menos el hueco hacia el jugador", n2 >= 14 and n2 < 20 and j.balas.ene.n == n2, str(j.balas.ene.n))
 	# racimo revienta
 	j.balas.vaciar()
 	Patrones.disparar(j, "imperio", Vector2(315, 100), {"p": "racimo", "v": 100, "hijas": 12, "t": 0.5}, {})
@@ -710,3 +713,78 @@ func _prueba_pantallas() -> void:
 	malo.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ok("la revisión de pantallas detecta un Control en 0×0", malo.size.x < 1.0 and _main.pantalla.size.x > 1.0, str(malo.size))
 	malo.queue_free()
+
+
+## Espacio para evadir (NORMAL): cada patrón, disparado sin parar 3 s desde arriba, deja siempre
+## un camino libre para un círculo del ancho visible de la nave que se mueve a la velocidad de la
+## pesada. Rejilla de alcance en el tiempo: celdas alcanzables, menos las tapadas por balas/rayos.
+func _prueba_paso_libre() -> void:
+	for nombre in Patrones.NOMBRES:
+		if nombre in ["amarre", "gravedad"]:
+			continue
+		var j := _juego(["catedral"])
+		var w := {"p": nombre, "cd": 0.6}
+		var est := {}
+		var o := Vector2(GR.ANCHO * 0.5, 150)
+		var t := _camino_libre(j, func() -> void: Patrones.disparar(j, "imperio", o, w, est))
+		ok("NORMAL: el patrón %s deja camino libre para la nave" % nombre, t < 0.0, "se cierra a los %.2f s" % t)
+		_fin(j)
+	# control: un muro entero sin hueco tiene que cerrar el paso
+	var j2 := _juego(["catedral"])
+	var t2 := _camino_libre(j2, func() -> void:
+		for x in range(0, int(GR.ANCHO) + 30, 30):
+			j2.balas.enemiga(Vector2(x, 150), Vector2(0, 400), 0, Color.WHITE, 6.0))
+	ok("la prueba de camino libre detecta un muro sin hueco", t2 >= 0.0)
+	_fin(j2)
+
+
+## Devuelve el segundo en que se cierra todo camino, o -1 si siempre quedó uno
+func _camino_libre(j: Juego, disparo: Callable) -> float:
+	var CEL := 30.0
+	var DT := 0.05
+	var Y0 := 380.0
+	var radio_nave := 9.4 * 0.6 / GR.K * 0.5 * 0.6
+	var p: Jugador = j.jugadores[0]
+	var vel := float(p.cfg["vel"])
+	p.pos = Vector2(GR.ANCHO * 0.5, 700)
+	var cols := int(GR.ANCHO / CEL)
+	var filas := int((GR.ALTO - Y0) / CEL)
+	var alc := {Vector2i(int(p.pos.x / CEL), int((p.pos.y - Y0) / CEL)): true}
+	var cd := 0.0
+	var t := 0.0
+	while t < 4.0:
+		if t < 3.0:
+			cd -= DT
+			if cd <= 0.0:
+				cd = 0.6
+				disparo.call()
+		j.balas.paso_enemigas(DT, PackedVector2Array(), PackedFloat32Array(), PackedInt32Array(), 0.0)
+		j.rayos.paso(DT)
+		var tapa := {}
+		for i in j.balas.ene.n:
+			var q := j.balas.ene.pos[i]
+			var rr := j.balas.ene.rad[i] * 0.8 + radio_nave
+			for cx in range(int((q.x - rr) / CEL), int((q.x + rr) / CEL) + 1):
+				for cy in range(int((q.y - Y0 - rr) / CEL), int((q.y - Y0 + rr) / CEL) + 1):
+					if Vector2(cx * CEL + CEL * 0.5, cy * CEL + CEL * 0.5 + Y0).distance_to(q) < rr:
+						tapa[Vector2i(cx, cy)] = true
+		for r in j.rayos.lista:
+			if j.rayos.activo(r) or float(r["aviso"]) - float(r["t"]) < 0.25:
+				for cx in cols:
+					for cy in filas:
+						if Rayos.distancia(r, Vector2(cx * CEL + CEL * 0.5, cy * CEL + CEL * 0.5 + Y0)) < float(r["ancho"]) * 0.9 + radio_nave:
+							tapa[Vector2i(cx, cy)] = true
+		for k in maxi(1, int(floor(vel * DT / CEL))):
+			var nuevo := {}
+			for c in alc:
+				for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var c3: Vector2i = c + d
+					if c3.x >= 0 and c3.x < cols and c3.y >= 0 and c3.y < filas:
+						nuevo[c3] = true
+			alc = nuevo
+		for c in tapa:
+			alc.erase(c)
+		if alc.is_empty():
+			return t
+		t += DT
+	return -1.0
