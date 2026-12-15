@@ -326,61 +326,54 @@ static func _casco_nave(r: Node3D, casco: Material, acento: Material, luz: Mater
 
 static var _toberas := {}
 
-## Toberas reales del modelo: puntos de la cara trasera (+Z, la proa mira a -Z) agrupados por
-## cercanía en X e Y. Coordenadas del prototipo (lado mayor = 1, centrado). Se calculan una vez.
-static func toberas(clave: String, maximo := 4) -> Array:
+## Toberas medidas a mano sobre el modelo (vista trasera y cenital, prototipo con lado mayor = 1):
+## x, y = centro de la boca · w = radio de la boca · z = 0: la cara trasera del modelo (+Z).
+## Solo las naves con motor visible llevan llama; las demás (drones, satélites, torretas,
+## constructoras...) no están aquí y no echan fuego.
+const TOBERAS_MANO := {
+	"heraldo": [Vector4(-0.192, -0.05, 0, 0.06), Vector4(-0.06, -0.006, 0, 0.055), Vector4(0.06, -0.006, 0, 0.055), Vector4(0.192, -0.05, 0, 0.06)],
+	"catedral": [Vector4(-0.11, -0.02, 0, 0.032), Vector4(0.0, -0.02, 0, 0.036), Vector4(0.11, -0.02, 0, 0.032)],
+	"carronero": [Vector4(-0.112, 0.032, 0, 0.04), Vector4(0.112, 0.032, 0, 0.04), Vector4(-0.112, -0.064, 0, 0.036), Vector4(0.112, -0.064, 0, 0.036)],
+	"osario": [Vector4(0.0, 0.02, 0, 0.085)],
+	"semilla": [Vector4(0.0, 0.0, 0.2, 0.05)],        # z a mano: el modelo trae una llama propia más atrás
+	"tronco": [Vector4(0.0, 0.0, 0, 0.058)],
+	"titan_imperio": [Vector4(-0.15, -0.03, 0, 0.035), Vector4(-0.04, -0.03, 0, 0.035), Vector4(0.04, -0.03, 0, 0.035), Vector4(0.15, -0.03, 0, 0.035)],
+	"titan_marchitos": [Vector4(0.0, 0.0, 0, 0.04)],
+	"titan_brotes": [Vector4(0.0, -0.11, 0, 0.1)],
+	"imperio_apresadora": [Vector4(-0.144, -0.01, 0, 0.045), Vector4(0.144, -0.01, 0, 0.045)],
+	"marchitos_apresadora": [Vector4(-0.064, 0.058, 0, 0.045), Vector4(0.064, 0.058, 0, 0.045)],
+	"brotes_apresadora": [Vector4(-0.07, 0.048, 0, 0.038), Vector4(0.07, 0.048, 0, 0.038), Vector4(-0.07, -0.08, 0, 0.038), Vector4(0.07, -0.08, 0, 0.038)],
+	"imperio_remolcador": [Vector4(-0.16, 0.0, 0, 0.04), Vector4(-0.054, 0.0, 0, 0.04), Vector4(0.054, 0.0, 0, 0.04), Vector4(0.16, 0.0, 0, 0.04)],
+}
+
+
+## Toberas del modelo: Vector4(x, y, z, radio) en coordenadas del prototipo. Vacío = sin motor.
+static func toberas(clave: String) -> Array:
 	if _toberas.has(clave):
 		return _toberas[clave]
 	var out: Array = []
+	if TOBERAS_MANO.has(clave):
+		var z := _cara_trasera(clave)
+		for t in TOBERAS_MANO[clave]:
+			out.append(Vector4(t.x, t.y, t.z if t.z != 0.0 else z, t.w))
+	_toberas[clave] = out
+	return out
+
+
+## z de la cara trasera del modelo (+Z, la proa mira a -Z)
+static func _cara_trasera(clave: String) -> float:
 	var p := _prototipo(clave)
+	var zmax := -INF
 	if p != null:
-		var pts: Array = []
-		var zmax := -INF
 		for par in _mallas(p, Transform3D.IDENTITY):
 			var m: MeshInstance3D = par[0]
 			var xf: Transform3D = par[1]
 			for s in m.mesh.get_surface_count():
-				var arr := m.mesh.surface_get_arrays(s)
-				var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				var vs: PackedVector3Array = m.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
 				var paso := maxi(1, vs.size() / 4000)
 				for i in range(0, vs.size(), paso):
-					var w: Vector3 = xf * vs[i]
-					pts.append(w)
-					zmax = maxf(zmax, w.z)
-		# franja trasera: el 6 % del largo
-		var cola: Array = []
-		for w in pts:
-			if w.z > zmax - 0.06:
-				cola.append(w)
-		cola.sort_custom(func(a, b) -> bool: return a.x < b.x)
-		var grupos: Array = []
-		for w in cola:
-			if grupos.is_empty() or w.x - (grupos[-1][-1] as Vector3).x > 0.035:
-				grupos.append([w])
-			else:
-				grupos[-1].append(w)
-		var centros: Array = []
-		for g in grupos:
-			var c := Vector3.ZERO
-			for w in g:
-				c += w
-			c /= g.size()
-			centros.append([g.size(), Vector3(c.x, c.y, zmax)])
-		centros.sort_custom(func(a, b) -> bool: return a[0] > b[0])
-		# las naves son simétricas: cada tobera descentrada tiene su espejo
-		for k in centros.size():
-			var c: Vector3 = centros[k][1]
-			for cand in [c, Vector3(-c.x, c.y, c.z)]:
-				var repetida := false
-				for o in out:
-					if absf((o as Vector3).x - cand.x) < 0.05:
-						repetida = true
-				if not repetida and out.size() < maximo:
-					out.append(cand)
-	if out.is_empty():
-		out = [Vector3(0, 0, 0.45)]
-	_toberas[clave] = out
-	return out
+					zmax = maxf(zmax, (xf * vs[i]).z)
+	return zmax if zmax > -INF else 0.45
 
 
 # ================================================================ rocas

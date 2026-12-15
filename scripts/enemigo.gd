@@ -149,7 +149,7 @@ func crear_nodo(padre: Node3D) -> void:
 		if titan():
 			propulsor = Propulsor.crear(modelo, mk, tam, fac, 0.16, 0.03, 4)
 		else:
-			propulsor = Propulsor.crear(modelo, mk, tam, fac, 0.3, 0.06, 2)
+			propulsor = Propulsor.crear(modelo, mk, tam, fac, 0.3, 0.06, 4)
 	if elite:
 		_marca_elite()
 	for p in piezas:

@@ -1,9 +1,10 @@
 shader_type spatial;
-// Llama estilizada en una malla abierta (cono o cilindro): UV.x da la vuelta, UV.y = 0 en la
-// tobera y 1 en la punta. Capas de ruido que fluyen a distinta velocidad, borde definido por
-// erosión (no mancha borrosa), tres tonos: núcleo caliente, funda de la raza, borde que se deshace.
-// estilo: 0 Imperio (nítida, dorada) · 1 Marchitos (energía que gotea y serpentea) · 2 Brotes
-// (savia que late en pulsos) · 3 neutral/cristal. Todo por instancia: un material compartido.
+// Llama de motor en una malla propia (Propulsor._llama): UV.x da la vuelta, UV.y = 0 en la boca
+// de la tobera y 1 en la punta. Una sola forma continua: caliente y opaca en la boca, se afina y
+// se desvanece hacia la punta; el ruido solo fluye por dentro y deshace el último tramo, nunca
+// la parte pegada a la tobera. Tres tonos: núcleo caliente, funda de la raza, borde.
+// estilo: 0 Imperio (nítida, dorada) · 1 Marchitos (energía que serpentea) · 2 Brotes (savia que
+// late en pulsos) · 3 neutral/cristal. capa 0 = llama · capa 1 = funda larga y tenue (estela).
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 #include "res://shaders/vfx_comun.gdshaderinc"
 
@@ -12,42 +13,34 @@ instance uniform vec4 c_funda = vec4(1.0, 0.6, 0.15, 1.0);
 instance uniform vec4 c_borde = vec4(0.8, 0.2, 0.05, 1.0);
 // intensidad · empuje (0 frena .. 1 normal .. 2 acelera) · estilo · semilla
 instance uniform vec4 p = vec4(1.0, 1.0, 0.0, 0.0);
+instance uniform float capa = 0.0;
 
 void fragment() {
-	float a = UV.y;                                   // 0 tobera .. 1 punta
+	float a = UV.y;
 	float estilo = p.z;
 	float t = TIME + p.w * 13.0;
-	float vel = 2.2 + p.y * 1.6;
-	float giro = (estilo > 0.5 && estilo < 1.5) ? sin(a * 7.0 - t * 5.0) * 0.12 : 0.0;
-	vec2 q = vec2(UV.x * 6.0 + giro * 6.0, a * 3.0 - t * vel);
-	float n1 = vfbm_per(q, 6.0);
-	float n2 = vruido_per(vec2(UV.x * 12.0, a * 7.0 - t * vel * 1.7), 12.0);
-	float n = n1 * 0.65 + n2 * 0.35;
-	// forma: gruesa en la tobera, se adelgaza hacia la punta; la erosión la recorta
-	float cuerpo = 1.0 - a;
-	if (estilo > 1.5 && estilo < 2.5) {
-		// Brotes: pulsos de savia que bajan por la llama
-		cuerpo *= 0.75 + 0.35 * sin(a * 9.0 - t * 9.0);
-	}
-	float umbral = a * 0.95 + 0.05;
-	float m = cuerpo * 1.25 + (n - 0.5) * 0.9 - umbral * 0.55;
-	float aa = 0.06;
-	float forma = smoothstep(0.0, aa, m);
-	if (forma <= 0.001) discard;
-	// volumen: la cara que mira a la cámara es más caliente
+	float vel = 2.5 + p.y * 1.5;
+	float giro = (estilo > 0.5 && estilo < 1.5) ? sin(a * 6.0 - t * 4.0) * 0.08 : 0.0;
+	float n1 = vfbm_per(vec2(UV.x * 4.0 + giro * 4.0, a * 2.5 - t * vel), 4.0);
+	float n2 = vruido_per(vec2(UV.x * 8.0, a * 6.0 - t * vel * 1.6), 8.0);
+	float n = n1 * 0.7 + n2 * 0.3;
+	// centro de la silueta (lo que mira a la cámara) = núcleo
 	float frente = abs(dot(normalize(NORMAL), normalize(VIEW)));
-	float calor = clamp(m * 1.3 * frente * (1.0 - a * 0.7), 0.0, 1.0);
-	vec3 c = mix(c_borde.rgb * 0.8, c_funda.rgb, smoothstep(0.08, 0.45, calor));
-	c = mix(c, c_nucleo.rgb * 1.3, smoothstep(0.72, 1.0, calor));
-	// vetas que fluyen dentro de la llama
-	c *= 0.65 + 0.6 * smoothstep(0.35, 0.75, n2);
-	// el borde de la erosión brilla un poco (línea definida)
-	float linea = smoothstep(aa * 2.5, aa, m) * forma;
-	c += c_funda.rgb * linea * 0.8;
-	if (estilo > 0.5 && estilo < 1.5) {
-		// Marchitos: gotas que se desprenden en la punta
-		float gota = smoothstep(0.62, 0.7, vruido_per(vec2(UV.x * 5.0, a * 4.0 - t * 1.2), 5.0)) * smoothstep(0.4, 0.9, a);
-		c += c_funda.rgb * gota * 0.6;
+	// caída a lo largo: entera en la boca, se apaga en la punta
+	float largo = pow(1.0 - a, 1.4);
+	// solo el último tramo se deshace con el ruido; la base es continua
+	float deshace = smoothstep(0.0, 0.25, (1.0 - a) - (1.0 - n) * 0.45 * smoothstep(0.35, 1.0, a));
+	float k = largo * deshace;
+	if (k <= 0.002) discard;
+	float pulso = 1.0;
+	if (estilo > 1.5 && estilo < 2.5) {
+		pulso = 0.8 + 0.3 * sin(a * 8.0 - t * 8.0);   // Brotes: savia que baja en pulsos
 	}
-	ALBEDO = c * forma * p.x * 0.8 * smoothstep(0.0, 0.08, a + 0.02);
+	float calor = clamp(frente * (1.2 - a) * (0.75 + 0.5 * n), 0.0, 1.0);
+	vec3 c = mix(c_borde.rgb, c_funda.rgb, smoothstep(0.1, 0.55, calor));
+	c = mix(c, c_nucleo.rgb * 1.4, smoothstep(0.6, 0.95, calor) * (1.0 - capa));
+	// vetas que fluyen por dentro, suaves
+	c *= 0.8 + 0.35 * n2;
+	float borde = pow(frente, capa > 0.5 ? 1.2 : 0.6);
+	ALBEDO = c * k * borde * pulso * p.x;
 }

@@ -1,8 +1,11 @@
 class_name Propulsor
 extends RefCounted
-## Llamas de motor en las toberas reales del modelo (Modelos.toberas): un cono abierto por tobera
-## con shaders/vfx_llama.gdshader y una estela de gas (Particulas) que queda atrás en el mundo, así
-## se curva sola cuando la nave se mueve de lado. Crece al acelerar y se acorta al frenar.
+## Llamas de motor: una por tobera real del modelo (Modelos.toberas, medidas a mano). Cada llama
+## nace en la boca de su tobera, con su mismo ancho, y va recta hacia atrás por el eje de la nave
+## (todas paralelas): una sola forma continua, caliente en la boca, que se afina y se desvanece.
+## Encima, una funda más larga y muy tenue hace de estela continua. Solo el largo cambia con el
+## empuje; al moverse de lado la inclina el alabeo de la nave (las llamas cuelgan del modelo).
+## Las naves sin motor (lista vacía) no llevan llama.
 
 const ESTILO := {"imperio": 0.0, "marchitos": 1.0, "brotes": 2.0, "custodios": 3.0, "cristal": 3.0}
 ## [núcleo, funda, borde] por raza
@@ -15,15 +18,13 @@ const TONOS := {
 }
 
 static var _mat: ShaderMaterial
-static var _mallas := {}
+static var _malla: ArrayMesh
 
-var llamas: Array = []            # MeshInstance3D
-var toberas: Array = []           # Vector3 en el espacio de la raíz del modelo
+var llamas: Array = []            # [MeshInstance3D llama, MeshInstance3D funda]
+var toberas: Array = []           # Vector4 (x, y, z, radio) ya escalado a la raíz del modelo
 var raza := "imperio"
 var largo := 1.0
-var radio := 0.2
 var empuje := 1.0
-var _emitir := 0.0
 var raiz: Node3D
 
 
@@ -31,85 +32,89 @@ static func _material() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://shaders/vfx_llama.gdshader")
-		_mat.render_priority = 0
 	return _mat
 
 
-static func _cono() -> CylinderMesh:
-	if not _mallas.has("cono"):
-		var c := CylinderMesh.new()
-		c.top_radius = 1.0
-		c.bottom_radius = 0.12
-		c.height = 1.0
-		c.radial_segments = 12
-		c.rings = 4
-		c.cap_top = false
-		c.cap_bottom = false
-		_mallas["cono"] = c
-	return _mallas["cono"]
+## Llama a lo largo de +Z: boca en z = 0 (radio 1), punta en z = 1 (radio ~0).
+## UV.x da la vuelta, UV.y = 0 en la boca y 1 en la punta.
+static func _llama() -> ArrayMesh:
+	if _malla != null:
+		return _malla
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var seg := 14
+	var anillos := 12
+	for j in anillos:
+		for i in seg:
+			for q in [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]]:
+				var u := float(q[0]) / seg
+				var v := float(q[1]) / anillos
+				# perfil: casi recto en la boca, se afina hacia la punta
+				var r := pow(1.0 - v, 0.75) * (1.0 + 0.12 * sin(v * PI))
+				var ang := u * TAU
+				var n := Vector3(cos(ang), sin(ang), 0.35).normalized()
+				st.set_normal(n)
+				st.set_uv(Vector2(u, v))
+				st.add_vertex(Vector3(cos(ang) * r, sin(ang) * r, v))
+	_malla = st.commit()
+	return _malla
 
 
-## modelo = lo que devuelve Modelos.instancia(clave, tam). k_largo/k_radio en fracción de tam.
-static func crear(modelo: Node3D, clave: String, tam: float, raza_: String, k_largo := 0.34, k_radio := 0.05, maximo := 4) -> Propulsor:
+## modelo = lo que devuelve Modelos.instancia(clave, tam). k_largo en fracción de tam.
+static func crear(modelo: Node3D, clave: String, tam: float, raza_: String, k_largo := 0.34, _k_radio := 0.0, maximo := 4) -> Propulsor:
 	var pr := Propulsor.new()
 	pr.raiz = modelo
 	pr.raza = raza_ if TONOS.has(raza_) else "cristal"
 	pr.largo = tam * k_largo
-	pr.radio = tam * k_radio
-	var lista := Modelos.toberas(clave, maximo)
 	var tonos: Array = TONOS[pr.raza]
-	var i := 0
-	for t in lista:
-		var p: Vector3 = (t as Vector3) * tam
-		pr.toberas.append(p)
-		var mi := MeshInstance3D.new()
-		mi.mesh = _cono()
-		mi.material_override = _material()
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.rotation_degrees = Vector3(90, 0, 0)
-		mi.set_instance_shader_parameter("c_nucleo", tonos[0])
-		mi.set_instance_shader_parameter("c_funda", tonos[1])
-		mi.set_instance_shader_parameter("c_borde", tonos[2])
-		mi.set_instance_shader_parameter("p", Vector4(1.0, 1.0, ESTILO[pr.raza], float(i) * 0.37 + randf()))
-		modelo.add_child(mi)
-		pr.llamas.append(mi)
-		i += 1
+	var lista := Modelos.toberas(clave)
+	for i in mini(lista.size(), maximo):
+		var t: Vector4 = lista[i]
+		pr.toberas.append(t * tam)
+		var par: Array = []
+		for capa in 2:
+			var mi := MeshInstance3D.new()
+			mi.mesh = _llama()
+			mi.material_override = _material()
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.set_instance_shader_parameter("c_nucleo", tonos[0])
+			mi.set_instance_shader_parameter("c_funda", tonos[1])
+			mi.set_instance_shader_parameter("c_borde", tonos[2])
+			mi.set_instance_shader_parameter("p", Vector4(1.0, 1.0, ESTILO[pr.raza], float(i) * 0.37 + float(capa) * 0.5))
+			mi.set_instance_shader_parameter("capa", float(capa))
+			modelo.add_child(mi)
+			par.append(mi)
+		pr.llamas.append(par)
 	pr.actualizar(1.0, 0.0)
 	return pr
 
 
-## empuje: 0 frena · 1 crucero · 2 acelera. lateral: -1..1 (la llama se tuerce al lado contrario)
-func actualizar(empuje_: float, lateral: float, intensidad := 1.0) -> void:
-	empuje = lerpf(empuje, empuje_, 0.2)
-	var l := largo * (0.55 + 0.45 * empuje)
+## empuje: 0 frena · 1 crucero · 2 acelera. Solo cambia el largo; `lateral` ya no tuerce nada
+## (lo hace el alabeo del modelo).
+func actualizar(empuje_: float, _lateral := 0.0, intensidad := 1.0) -> void:
+	empuje = lerpf(empuje, empuje_, 0.15)
+	var l := largo * (0.6 + 0.4 * empuje)
 	for k in llamas.size():
-		var mi: MeshInstance3D = llamas[k]
-		var p: Vector3 = toberas[k]
-		mi.scale = Vector3(radio, l, radio)
-		mi.position = p + Vector3(-lateral * l * 0.25, 0, l * 0.5)
-		mi.rotation = Vector3(PI * 0.5, 0, lateral * 0.5)
-		var q: Vector4 = mi.get_instance_shader_parameter("p")
-		mi.set_instance_shader_parameter("p", Vector4(intensidad, empuje, q.z, q.w))
+		var t: Vector4 = toberas[k]
+		var boca := Vector3(t.x, t.y, t.z - t.w * 0.2)
+		var llama: MeshInstance3D = llamas[k][0]
+		var funda: MeshInstance3D = llamas[k][1]
+		llama.position = boca
+		llama.scale = Vector3(t.w, t.w, l)
+		funda.position = boca
+		funda.scale = Vector3(t.w * 1.35, t.w * 1.35, l * 1.7)
+		llama.set_instance_shader_parameter("p", Vector4(intensidad, empuje, ESTILO[raza], float(k) * 0.37))
+		funda.set_instance_shader_parameter("p", Vector4(intensidad * 0.3, empuje, ESTILO[raza], float(k) * 0.37 + 0.5))
 
 
-## Estela: suelta gas desde cada tobera (en el mundo) a `ritmo` bocanadas por segundo y tobera
-func estela(part: Particulas, dt: float, ritmo := 26.0, k_tam := 1.0) -> void:
-	if part == null or raiz == null or not raiz.is_inside_tree():
-		return
-	_emitir += dt * ritmo
-	var tonos: Array = TONOS[raza]
-	var xf := raiz.global_transform
-	while _emitir >= 1.0:
-		_emitir -= 1.0
-		for p in toberas:
-			var w: Vector3 = xf * ((p as Vector3) + Vector3(0, 0, largo * 0.7 * (0.5 + 0.5 * empuje)))
-			var c: Color = (tonos[1] as Color).lerp(tonos[2], randf() * 0.6)
-			part.gas3(w + Vector3(randf_range(-0.1, 0.1), 0, 0), radio * 2.6 * k_tam, Color(c, 0.55), randf_range(0.25, 0.4),
-				xf.basis.z.normalized() * 3.0, 1.6)
+## La estela es la funda larga de cada llama (continua, pegada a la tobera): ya no suelta gas.
+func estela(_part, _dt: float, _ritmo := 0.0, _k_tam := 1.0) -> void:
+	pass
 
 
 func quitar() -> void:
-	for mi in llamas:
-		if is_instance_valid(mi):
-			mi.queue_free()
+	for par in llamas:
+		for mi in par:
+			if is_instance_valid(mi):
+				mi.queue_free()
 	llamas.clear()
