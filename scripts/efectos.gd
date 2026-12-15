@@ -118,11 +118,11 @@ func explosion(p: Vector2, tam: float, fac: String, grande := false) -> void:
 		for i in m:
 			var a := randf() * TAU
 			var off2 := Vector2.from_angle(a) * randf() * tam * 0.25
-			part.gas(p + off2, tam * randf_range(0.45, 0.8), (cs[0] as Color).lerp(cs[1], randf()), randf_range(0.35, 0.6) * (1.4 if grande else 1.0),
+			part.gas(p + off2, tam * randf_range(0.35, 0.6), (cs[0] as Color).lerp(cs[1], randf()) * 0.6, randf_range(0.35, 0.6) * (1.4 if grande else 1.0),
 				Vector2.from_angle(a) * randf_range(60, 200) * (1.5 if grande else 1.0), 1.0, 1.5)
 		for i in m + 2:
 			part.chispa(p, Vector2.from_angle(randf() * TAU) * randf_range(250, 600), tam * 0.35, (cs[0] as Color).lerp(Color.WHITE, 0.3), randf_range(0.2, 0.4))
-	luz(p, tam * 0.7, (cs[0] as Color).lerp(Color.WHITE, 0.25), 0.25 if not grande else 0.5, 0.9)
+	luz(p, tam * 0.5, cs[0], 0.18 if not grande else 0.3, 0.6)
 	var pal := Modelos.paleta(fac)
 	for i in int(round((3 + (8 if grande else 0)) * cantidad)):
 		escombro(p, tam * 0.08, pal["casco"] if i % 2 == 0 else pal["acento"], Vector2.from_angle(randf() * TAU) * randf_range(60, 220))

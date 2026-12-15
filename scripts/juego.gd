@@ -368,10 +368,14 @@ func paso(dt: float) -> void:
 		var ent: Dictionary
 		if vit != "":
 			var bt := float(config.get("bomba_t", -1.0))
-			var mvx := sin(t_total * 0.7) * 0.5
+			var mvx := sin(t_total * 0.7) * 0.15
 			if config.get("esquivar", false):
 				mvx = 0.3 * (1.0 if int(t_total / 0.9) % 2 == 0 else -1.0)
-			ent = {"mover": Vector2(mvx, 0.0), "disparo": bool(config.get("fuego", true)),
+			var fuego_v := bool(config.get("fuego", true))
+			if config.get("ciclo_carga", false):
+				fuego_v = fmod(t_total, 2.4) < 1.6       # mantiene 1.6 s (carga llena) y suelta
+				mvx = 0.0
+			ent = {"mover": Vector2(mvx, 0.0), "disparo": fuego_v,
 				"esquiva": bool(config.get("esquivar", false)) and fmod(t_total, 0.9) < 0.05,
 				"foco": bool(config.get("foco", false)), "furia": bt >= 0.0 and t_total >= bt and t_total < bt + 0.1}
 		elif bot != null:
@@ -873,83 +877,93 @@ func _soltar(tipo: String, p: Vector2, sub := "") -> void:
 	if tipo == "mejora":
 		_desde_nucleo = 0
 	var it := {"tipo": tipo, "sub": sub, "pos": p, "vel": Vector2(randf_range(-40, 40), -90), "t": 0.0, "nodo": null}
+	# fichas que caen juntas se separan para no verse como una mancha
+	for o in items:
+		if (o["pos"] as Vector2).distance_to(it["pos"]) < 60.0:
+			it["pos"] = (it["pos"] as Vector2) + Vector2(70.0 * (1.0 if randf() < 0.5 else -1.0), 0)
 	if raiz_ent != null:
-		var mi := MeshInstance3D.new()
-		var s := SphereMesh.new()
-		s.radius = 0.4 if tipo != "chispa" else 0.5
-		s.height = 0.9
-		s.radial_segments = 4
-		s.rings = 2
-		mi.mesh = s
-		var c := Color(1.0, 0.95, 0.75)
-		if tipo == "injerto":
-			c = Jugador.INJERTO_COLOR.get(sub, Color.WHITE)
-		elif tipo == "chispa":
-			c = Color(0.7, 0.95, 1.0)
-		elif tipo == "reparacion":
-			# cruz verde clara
-			c = Color(0.45, 1.0, 0.6)
-			var bx := BoxMesh.new()
-			bx.size = Vector3(0.9, 0.3, 0.3)
-			mi.mesh = bx
-			var m3 := MeshInstance3D.new()
-			var bx2 := BoxMesh.new()
-			bx2.size = Vector3(0.3, 0.3, 0.9)
-			m3.mesh = bx2
-			m3.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
-			mi.add_child(m3)
-		elif tipo == "mejora":
-			# forma y color por tipo: ARMA punta, APOYO trío, ESCUDO aro, BOMBA esfera
-			c = Jugador.MEJORA_COLOR.get(sub, Color.WHITE)
-			match sub:
-				"arma":
-					var pr := PrismMesh.new()
-					pr.size = Vector3(0.9, 1.0, 0.4)
-					mi.mesh = pr
-				"apoyo":
-					var es := SphereMesh.new()
-					es.radius = 0.24
-					es.height = 0.48
-					mi.mesh = es
-					for k in 2:
-						var m2 := MeshInstance3D.new()
-						m2.mesh = es
-						m2.position = Vector3(0.42 * (1 if k == 0 else -1), 0, 0.3)
-						m2.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
-						mi.add_child(m2)
-				"escudo":
-					var to := TorusMesh.new()
-					to.inner_radius = 0.32
-					to.outer_radius = 0.5
-					mi.mesh = to
-				"bomba":
-					var sb := SphereMesh.new()
-					sb.radius = 0.42
-					sb.height = 0.84
-					mi.mesh = sb
-		mi.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if tipo == "injerto":
-			mi.scale = Vector3(1.4, 1.4, 1.4)
-		var raiz := Node3D.new()
-		raiz.add_child(mi)
-		mi.rotation_degrees = Vector3(0, 0, 0)
-		mi.position = Vector3(0, 0.6, 0)
-		var halo := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(2, 2)
-		halo.mesh = q
-		var hm := ShaderMaterial.new()
-		hm.shader = load("res://shaders/gas_luz.gdshader")
-		halo.material_override = hm
-		halo.set_instance_shader_parameter("tinte", c)
-		halo.set_instance_shader_parameter("estado", Vector4(0.1, randf(), 1, 0.45))
-		halo.scale = Vector3.ONE * (1.4 if tipo == "mejora" else 1.7)
-		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		raiz.add_child(halo)
+		var raiz := _nodo_item(tipo, sub)
 		raiz_ent.add_child(raiz)
 		it["nodo"] = raiz
 	items.append(it)
+
+
+## Malla de una ficha según su tipo (ARMA punta, APOYO trío, ESCUDO aro, BOMBA esfera...)
+func _nodo_item(tipo: String, sub: String) -> Node3D:
+	var mi := MeshInstance3D.new()
+	var s := SphereMesh.new()
+	s.radius = 0.4 if tipo != "chispa" else 0.5
+	s.height = 0.9
+	s.radial_segments = 4
+	s.rings = 2
+	mi.mesh = s
+	var c := Color(1.0, 0.95, 0.75)
+	if tipo == "injerto":
+		c = Jugador.INJERTO_COLOR.get(sub, Color.WHITE)
+	elif tipo == "chispa":
+		c = Color(0.7, 0.95, 1.0)
+	elif tipo == "reparacion":
+		# cruz verde clara
+		c = Color(0.45, 1.0, 0.6)
+		var bx := BoxMesh.new()
+		bx.size = Vector3(0.9, 0.3, 0.3)
+		mi.mesh = bx
+		var m3 := MeshInstance3D.new()
+		var bx2 := BoxMesh.new()
+		bx2.size = Vector3(0.3, 0.3, 0.9)
+		m3.mesh = bx2
+		m3.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
+		mi.add_child(m3)
+	elif tipo == "mejora":
+		# forma y color por tipo: ARMA punta, APOYO trío, ESCUDO aro, BOMBA esfera
+		c = Jugador.MEJORA_COLOR.get(sub, Color.WHITE)
+		match sub:
+			"arma":
+				var pr := PrismMesh.new()
+				pr.size = Vector3(0.9, 1.0, 0.4)
+				mi.mesh = pr
+			"apoyo":
+				var es := SphereMesh.new()
+				es.radius = 0.24
+				es.height = 0.48
+				mi.mesh = es
+				for k in 2:
+					var m2 := MeshInstance3D.new()
+					m2.mesh = es
+					m2.position = Vector3(0.42 * (1 if k == 0 else -1), 0, 0.3)
+					m2.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
+					mi.add_child(m2)
+			"escudo":
+				var to := TorusMesh.new()
+				to.inner_radius = 0.32
+				to.outer_radius = 0.5
+				mi.mesh = to
+			"bomba":
+				var sb := SphereMesh.new()
+				sb.radius = 0.42
+				sb.height = 0.84
+				mi.mesh = sb
+	mi.material_override = Modelos._mat(c, 0.0, 1.0, 1.6)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if tipo == "injerto":
+		mi.scale = Vector3(1.4, 1.4, 1.4)
+	var raiz := Node3D.new()
+	raiz.add_child(mi)
+	mi.rotation_degrees = Vector3(0, 0, 0)
+	mi.position = Vector3(0, 0.6, 0)
+	var halo := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	halo.mesh = q
+	var hm := ShaderMaterial.new()
+	hm.shader = load("res://shaders/gas_luz.gdshader")
+	halo.material_override = hm
+	halo.set_instance_shader_parameter("tinte", c)
+	halo.set_instance_shader_parameter("estado", Vector4(0.1, randf(), 1, 0.45))
+	halo.scale = Vector3.ONE * (1.4 if tipo == "mejora" else 1.7)
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	raiz.add_child(halo)
+	return raiz
 
 
 func _paso_items(dt: float) -> void:
@@ -968,7 +982,26 @@ func _paso_items(dt: float) -> void:
 				continue
 			if is_instance_valid(it["nodo"]) and float(it["t"]) > 3.0:
 				(it["nodo"] as Node3D).visible = fmod(float(it["t"]), 0.2) < 0.12
-		v.y = minf(v.y + 140.0 * dt, 70.0)
+		# la ficha de mejora rota ARMA → APOYO → ESCUDO → BOMBA cada ~1.5 s y baja despacio: el
+		# jugador elige cuál agarrar esperando el momento
+		if it["tipo"] == "mejora" and not it.get("flota", false):
+			var paso_t := int(float(it["t"]) / 1.5)
+			if paso_t != int(it.get("paso", 0)):
+				it["paso"] = paso_t
+				var orden := Jugador.MEJORAS
+				it["sub"] = orden[(orden.find(it["sub"]) + 1) % orden.size()]
+				if is_instance_valid(it["nodo"]):
+					var pv: Vector3 = (it["nodo"] as Node3D).position
+					it["nodo"].queue_free()
+					var nn := _nodo_item("mejora", it["sub"])
+					nn.position = pv
+					raiz_ent.add_child(nn)
+					it["nodo"] = nn
+			if is_instance_valid(it["nodo"]):
+				# se ve venir el cambio: parpadea el último cuarto de segundo
+				var falta := 1.5 - fmod(float(it["t"]), 1.5)
+				(it["nodo"] as Node3D).scale = Vector3.ONE * (1.0 - 0.35 * clampf(1.0 - falta / 0.25, 0.0, 1.0))
+		v.y = minf(v.y + 140.0 * dt, 42.0 if it["tipo"] == "mejora" else 70.0)
 		v.x *= 0.98
 		var p: Vector2 = it["pos"]
 		var tomado: Jugador = null
@@ -1094,16 +1127,18 @@ func bomba(j: Jugador, kb: float) -> void:
 	# remolino de la raza: se abre desde la nave hasta cubrir la pantalla y se deshace
 	var nb := int(j.mejoras["bomba"])
 	var brazos: float = {"imperio": 6.0, "marchitos": 3.0, "brotes": 8.0}[j.raza]
-	_vfx_disco(j.pos, GR.ALTO * (0.9 + 0.12 * nb), tonos, brazos, 4.0 if j.raza != "marchitos" else 7.0, 1.8 + 0.2 * nb, 1.2)
-	if nb >= 2:
+	# Imperio: la columna de luz y su onda lateral lo dicen todo (sin disco que tape la nave)
+	if j.raza != "imperio":
+		_vfx_disco(j.pos, GR.ALTO * (0.9 + 0.12 * nb), tonos, brazos, 4.0 if j.raza != "marchitos" else 7.0, 1.8 + 0.2 * nb, 1.2)
+	if nb >= 2 and j.raza != "imperio":
 		_vfx_disco(j.pos, GR.ALTO * 0.55, tonos, brazos + 2.0, -5.0, 1.2, 0.9)
 	for k in 16 + 4 * nb:
 		var a := TAU * k / (16.0 + 4.0 * nb)
-		particulas.gas(j.pos + Vector2.from_angle(a) * 50.0, 70.0 * kb, c0, 0.9, Vector2.from_angle(a) * 520.0 * kb, 1.0, 2.0)
-		particulas.chispa(j.pos, Vector2.from_angle(a + randf() * 0.2) * randf_range(500, 900), 50.0, c0.lerp(Color.WHITE, 0.4), 0.45)
-	efectos.luz(j.pos, 260.0 * kb, c0, 0.4, 0.8)
-	for k in 6:
-		efectos.gas(Vector2(randf_range(60, GR.ANCHO - 60), randf_range(80, GR.ALTO - 120)), 140.0 * kb, Color(c1 * 0.4, 0.5), c0, 0.4, 1.8, Vector2.ZERO, 1.0, 2.0, 0.4)
+		if j.raza != "imperio":
+			particulas.gas(j.pos + Vector2.from_angle(a) * 50.0, 70.0 * kb, c0, 0.9, Vector2.from_angle(a) * 520.0 * kb, 1.0, 2.0)
+		if j.raza != "imperio" or k % 2 == 0:
+			particulas.chispa(j.pos + Vector2.from_angle(a) * 60.0, Vector2.from_angle(a + randf() * 0.2) * randf_range(500, 900), 34.0, c0, 0.35)
+	c1 = c1
 	camara_lenta(0.5)
 	vibrar(j, 1.0, 0.5)
 

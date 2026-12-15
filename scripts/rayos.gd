@@ -118,13 +118,19 @@ func dibujar() -> void:
 		var a2: Vector2 = r["o"]
 		largo = GR.recortar(a2, f, largo)
 		# rayo del jugador que pega: se corta en el blanco y deja una quemadura
-		var pega := on and r.has("golpe_t") and reloj - float(r["golpe_t"]) < 0.06
+		var pega: bool = on and r.has("golpe_t") and reloj - float(r["golpe_t"]) < 0.06 and not r.get("cancela", false)
 		if pega:
 			largo = minf(largo, float(r["golpe_d"]))
+		var solar := String(r.get("estilo", "")) == "solar"
 		if part != null:
 			var c0: Color = r["color"]
 			var w0: float = float(r["ancho"])
-			if on:
+			if on and solar:
+				if pega:
+					part.marca(a2 + f * largo, minf(w0 * 1.4 + 10.0, 40.0), c0, 0.5, Particulas.ASCUA)
+					if randf() < 0.25:
+						part.chispa(a2 + f * largo, Vector2(randf_range(-160, 160), randf_range(40, 160)), 10.0, Color(1.0, 0.55, 0.2), 0.3)
+			elif on:
 				part.marca(a2, w0 * 3.2 + 14.0, c0, 1.0)
 				if pega:
 					part.marca(a2 + f * largo, w0 * 3.0 + 22.0, c0, 1.0, Particulas.ASCUA)
@@ -140,4 +146,4 @@ func dibujar() -> void:
 		mi.set_instance_shader_parameter("color", c)
 		if not r.has("sem"):
 			r["sem"] = randf()
-		mi.set_instance_shader_parameter("estado", Vector4(1.0 if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if r["enemigo"] else 0.75), largo, r["sem"]))
+		mi.set_instance_shader_parameter("estado", Vector4((2.0 if solar else 1.0) if on else 0.0, clampf(vida, 0.0, 1.0) * (1.0 if r["enemigo"] else 0.75), largo, r["sem"]))

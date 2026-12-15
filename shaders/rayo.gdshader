@@ -16,7 +16,33 @@ void fragment() {
 	float cola = smoothstep(0.0, 0.03, UV.y) * smoothstep(1.0, 0.96, UV.y);
 	float sem = estado.w * 31.0;
 	vec3 c;
-	if (estado.x < 0.5) {
+	if (estado.x > 1.5) {
+		// SOLAR (Imperio: rayo cargado, foco y bomba). Haces finos que nacen separados en la boca, se
+		// trenzan y convergen en el rayo central; filo naranja nítido, cuerpo dorado translúcido con
+		// flujo que avanza, núcleo claro estrecho. Los extremos se desvanecen (nunca cortados).
+		float t = TIME;
+		float ab = 1.0 - smoothstep(0.0, 0.22, UV.y);            // apertura cerca de la boca
+		float hilos = 0.0;
+		for (int i = 0; i < 4; i++) {
+			float fi = float(i);
+			float fase = fi * 1.5708 + sem;
+			float cx = sin(y * 0.9 - t * 7.0 + fase) * (0.18 + 0.5 * ab) * (fi < 2.0 ? 1.0 : -1.0);
+			hilos += smoothstep(0.07, 0.0, abs(x - cx)) * (0.55 + 0.45 * sin(y * 4.0 - t * 22.0 + fi));
+		}
+		float n = vruido(vec2(x * 3.0 + sem, y * 1.4 - t * 10.0));
+		float cuerpo_f = 0.55 - abs(x) + (n - 0.5) * 0.12;
+		float cuerpo = smoothstep(0.0, 0.05, cuerpo_f);
+		float filo = smoothstep(0.0, 0.04, cuerpo_f) * smoothstep(0.12, 0.04, cuerpo_f);
+		float flujo = 0.55 + 0.45 * sin(y * 5.0 - t * 26.0 + x * 2.0);
+		float nucleo = exp(-x * x * 90.0);
+		vec3 oro = vec3(1.0, 0.72, 0.25);
+		vec3 naranja = vec3(1.0, 0.42, 0.08);
+		c = oro * cuerpo * (0.32 + 0.25 * flujo) * (1.0 - ab * 0.6)
+			+ naranja * filo * 0.9 * (1.0 - ab * 0.5)
+			+ oro * hilos * 0.55
+			+ vec3(1.0, 0.94, 0.8) * nucleo * 0.85 * (1.0 - ab * 0.7);
+		cola = smoothstep(0.0, 0.05, UV.y) * smoothstep(1.0, 0.82, UV.y);
+	} else if (estado.x < 0.5) {
 		float linea = 1.0 - smoothstep(0.0, 0.3, abs(x));
 		float late = 0.5 + 0.5 * sin(TIME * 22.0);
 		float viaja = 0.6 + 0.4 * sin(y * 3.0 - TIME * 18.0);

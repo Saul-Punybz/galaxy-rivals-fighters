@@ -12,6 +12,7 @@ var _vis: Array = []              # por jugador: puntos que ruedan, pulsos, mult
 var _vineta: GradientTexture2D
 var _franja: GradientTexture2D
 var _borde_rojo: GradientTexture2D
+var _alfa := 1.0                  # el HUD de abajo se vuelve casi transparente si la nave está debajo
 
 
 func _ready() -> void:
@@ -155,18 +156,23 @@ func _jugador(p: Jugador, v: Dictionary, i: int, n: int, campo: Rect2) -> void:
 		return
 	# abajo: anillo de BOMBA + 4 píldoras de mejoras + injerto
 	var yb := campo.end.y - m - 30.0 * k
+	var zona := Rect2(cx - 20.0 * k if izq else cx - 400.0 * k, yb - 110.0 * k, 420.0 * k, 160.0 * k)
+	_alfa = 1.0
+	for o in juego.jugadores:
+		if o.vivo and zona.grow(30.0 * k).has_point(_a_pantalla(o.pos, campo)):
+			_alfa = 0.18
 	var anillo := Vector2(cx + (30.0 * k if izq else -30.0 * k), yb)
 	var lleno := p.furia >= 100.0
 	var rr := 26.0 * k
-	draw_arc(anillo, rr, 0, TAU, 40, Color(1, 1, 1, 0.12), 5.0 * k, true)
+	draw_arc(anillo, rr, 0, TAU, 40, _ca(Color(1, 1, 1, 0.12)), 5.0 * k, true)
 	var frac := clampf(p.furia / 100.0, 0.0, 1.0)
 	var onda := sin(Time.get_ticks_msec() * 0.008)
-	draw_arc(anillo, rr, -PI * 0.5, -PI * 0.5 + TAU * frac, 48, Color(c, 0.75 + 0.25 * onda if lleno else 0.8), 5.0 * k, true)
+	draw_arc(anillo, rr, -PI * 0.5, -PI * 0.5 + TAU * frac, 48, _ca(Color(c, 0.75 + 0.25 * onda if lleno else 0.8)), 5.0 * k, true)
 	if lleno:
-		draw_circle(anillo, rr * 0.55, Color(c, 0.35 + 0.25 * onda))
-		draw_arc(anillo, rr + 6.0 * k, 0, TAU, 40, Color(c, 0.25), 2.0 * k, true)
+		draw_circle(anillo, rr * 0.55, _ca(Color(c, 0.35 + 0.25 * onda)))
+		draw_arc(anillo, rr + 6.0 * k, 0, TAU, 40, _ca(Color(c, 0.25)), 2.0 * k, true)
 	else:
-		draw_circle(anillo, rr * 0.3, Color(c, 0.25))
+		draw_circle(anillo, rr * 0.3, _ca(Color(c, 0.25)))
 	# píldoras de mejoras
 	var pw := 64.0 * k
 	var ph := 16.0 * k
@@ -193,6 +199,7 @@ func _jugador(p: Jugador, v: Dictionary, i: int, n: int, campo: Rect2) -> void:
 		_rombo(io, 11.0 * k, Color(ic, 0.9))
 		for l in p.injerto_nivel:
 			draw_circle(io + Vector2((l - (p.injerto_nivel - 1) * 0.5) * 9.0 * k, 18.0 * k), 2.5 * k, ic)
+	_alfa = 1.0
 	# multiplicador y cadena junto a la nave, solo cuando cambian
 	var sp := _a_pantalla(p.pos, campo)
 	# arco fino de casco pegado a la nave: aparece al recibir daño y se queda por debajo del 35 %
@@ -241,7 +248,7 @@ func _barra_casco(p: Jugador, _v: Dictionary, izq: bool, o: Vector2, k: float) -
 	var n := int(p.casco_max / 25.0)
 	for i in range(1, n):
 		var mx := r.position.x + r.size.x * float(i) / n
-		draw_line(Vector2(mx, r.position.y + 2), Vector2(mx, r.end.y - 2), Color(0, 0, 0, 0.35), 1.0)
+		draw_line(Vector2(mx, r.position.y + 2), Vector2(mx, r.end.y - 2), _ca(Color(0, 0, 0, 0.35)), 1.0)
 	# capa de ESCUDO (cada carga es un segmento encima de la barra)
 	var ec: Color = Jugador.ESCUDO_COLOR[p.raza]
 	var capas := p.escudo + p.savia_escudo
@@ -280,7 +287,12 @@ func _miles(x: int) -> String:
 	return out
 
 
-func _pildora(r: Rect2, c: Color) -> void:
+func _ca(c: Color) -> Color:
+	return Color(c, c.a * _alfa)
+
+
+func _pildora(r: Rect2, c0: Color) -> void:
+	var c := _ca(c0)
 	var h := r.size.y * 0.5
 	if r.size.x <= r.size.y:
 		draw_circle(r.position + Vector2(h, h), h, c)
@@ -290,11 +302,13 @@ func _pildora(r: Rect2, c: Color) -> void:
 	draw_circle(Vector2(r.end.x - h, r.position.y + h), h, c)
 
 
-func _rombo(o: Vector2, s: float, c: Color) -> void:
+func _rombo(o: Vector2, s: float, c0: Color) -> void:
+	var c := _ca(c0)
 	draw_colored_polygon(PackedVector2Array([o + Vector2(0, -s), o + Vector2(s * 0.75, 0), o + Vector2(0, s), o + Vector2(-s * 0.75, 0)]), c)
 
 
-func _icono(tipo: String, o: Vector2, s: float, c: Color) -> void:
+func _icono(tipo: String, o: Vector2, s: float, c0: Color) -> void:
+	var c := _ca(c0)
 	match tipo:
 		"arma":
 			draw_colored_polygon(PackedVector2Array([o + Vector2(0, -s), o + Vector2(s * 0.8, s), o + Vector2(-s * 0.8, s)]), c)

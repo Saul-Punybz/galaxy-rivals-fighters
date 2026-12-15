@@ -155,6 +155,7 @@ func _empezar_directo() -> void:
 		cfg_partida["fuego"] = not args.has("sin-fuego")
 		cfg_partida["casco"] = float(args.get("casco", 100.0))
 		cfg_partida["esquivar"] = args.has("esquivar")
+		cfg_partida["ciclo_carga"] = args.has("ciclo-carga")
 	continues = 2
 	_iniciar_juego()
 	if args.has("final"):

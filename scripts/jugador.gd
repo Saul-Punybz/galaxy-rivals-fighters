@@ -290,7 +290,8 @@ func actualizar_nodo(t: float) -> void:
 		propulsor.actualizar(emp, _mv.x, 1.0 + 0.08 * int(mejoras["arma"]))
 	if _capa != null:
 		_capa.set_shader_parameter("barrido", _barrido)
-		_capa.set_shader_parameter("energia", 0.25 if int(mejoras["arma"]) >= 4 else 0.0)
+		var e_carga := floorf(clampf(_carga / 1.4, 0.0, 1.0) * 3.0) / 3.0 * 0.5 if nave == "catedral" else 0.0
+		_capa.set_shader_parameter("energia", maxf(e_carga, 0.25 if int(mejoras["arma"]) >= 4 else 0.0))
 		_capa.set_shader_parameter("centro", nodo.global_position if nodo.is_inside_tree() else nodo.position)
 		# daño por etapas en el casco: grietas con energía que se abren al bajar el casco
 		_capa.set_shader_parameter("grietas", clampf((1.0 - casco / casco_max) * 1.3 - 0.15, 0.0, 1.0))
@@ -298,12 +299,23 @@ func actualizar_nodo(t: float) -> void:
 	# bocas encendidas: se nota de qué cañón sale cada disparo (más grandes con el nivel de ARMA)
 	var part: Particulas = juego.particulas if juego != null else null
 	if part != null and vivo:
-		if nave == "catedral" and _carga > 0.2:
-			# carga del láser: luz que converge en la boca, crece hasta soltarla
-			part.marca(pos + Vector2(0, -34) * ESC * 0.6, 30.0 + 70.0 * _carga, Color(1.0, 0.66, 0.22), clampf(_carga / 1.4, 0.0, 1.0))
+		if nave == "catedral" and _carga > 0.15:
+			# carga del láser, sin tapar la nave: hilos dorados finos que corren por las láminas del
+			# sol hacia el orbe y de ahí a la proa; al estar lista, un brillo firme y chico en la punta
+			var kc := clampf(_carga / 1.4, 0.0, 1.0)
+			var orbe := pos + Vector2(0, -6) * ESC
+			var punta := pos + Vector2(0, -34) * ESC * 0.55
+			for h in 1 + int(kc * 3.0):
+				var a := randf() * TAU
+				var desde := orbe + Vector2.from_angle(a) * randf_range(40.0, 70.0) * ESC * 0.4
+				part.chispa(desde, (orbe - desde) * 5.0, 10.0, Color(1.0, 0.8, 0.35), 0.14)
+			if kc > 0.5 and randf() < kc:
+				part.chispa(orbe, (punta - orbe) * 6.0, 12.0, Color(1.0, 0.85, 0.45), 0.12)
+			if kc >= 1.0:
+				part.marca(punta, 16.0, Color(1.0, 0.8, 0.4), 0.9, Particulas.GAS)
 		for b in _bocas:
 			var kk: float = float(b["t"]) / 0.07
-			part.marca(pos + (b["p"] as Vector2), float(b["tam"]) * (0.6 + 0.4 * kk), b["c"], 0.35 + 0.1 * int(mejoras["arma"]))
+			part.marca(pos + (b["p"] as Vector2), float(b["tam"]) * (0.45 + 0.3 * kk), b["c"], 0.3 + 0.08 * int(mejoras["arma"]), Particulas.GAS)
 	for d in drones:
 		var mi: Node3D = d["nodo"]
 		mi.visible = vivo
@@ -482,7 +494,8 @@ func _disparar(dt: float) -> void:
 			if foco:
 				var o := pos + Vector2(0, -20)
 				if _rayo_foco.is_empty():
-					_rayo_foco = _rayo_propio(o, ARRIBA, 7.0 + 2.0 * P, 70.0 + 22.0 * P, Color(1.0, 0.62, 0.18))
+					_rayo_foco = _rayo_propio(o, ARRIBA, 6.0 + 1.0 * P, 70.0 + 22.0 * P, Color(1.0, 0.62, 0.18))
+					_rayo_foco["estilo"] = "solar"
 					Sfx.play("rayo")
 				_rayo_foco["o"] = o
 			if _cd <= 0.0:
@@ -498,15 +511,16 @@ func _disparar(dt: float) -> void:
 					for lado in [-1.0, 1.0]:
 						_bala(pos + Vector2(lado * 22.0, -4), ARRIBA + lado * 0.18 * (1 if not foco else 0.2), 860.0, Balas.GRANO, c, 4.5, 2.2)
 				if _volea % 3 == 0:
-					_bala(pos + Vector2(0, -24), ARRIBA, 760.0, Balas.LANZA, Color(1.0, 0.55, 0.15, 0.9), 8.0 + P, 8.0 + 2.0 * P, 3)
+					_bala(pos + Vector2(0, -24), ARRIBA, 760.0, Balas.LANZA, Color(1.0, 0.55, 0.15, 0.9), 5.0 + 0.5 * P, 8.0 + 2.0 * P, 3)
 				Sfx.play("tiro_imperio")
 		"catedral":
 			if foco:
 				var o2 := pos + Vector2(0, -28)
 				if _rayo_foco.is_empty():
-					_rayo_foco = _rayo_propio(o2, ARRIBA, 16.0 + 2.0 * P, 95.0 + 26.0 * P, Color(1.0, 0.7, 0.25))
+					_rayo_foco = _rayo_propio(o2, ARRIBA, 7.0 + 1.0 * P, 95.0 + 26.0 * P, Color(1.0, 0.7, 0.25))
+					_rayo_foco["estilo"] = "solar"
 					Sfx.play("rayo")
-				_rayo_foco["o"] = o2
+				_rayo_foco["o"] = pos + Vector2(0, -34) * ESC * 0.55
 			else:
 				_carga = minf(1.4, _carga + dt)
 				pass
@@ -517,15 +531,16 @@ func _disparar(dt: float) -> void:
 				if blanco.x != INF:
 					for lado in ([-1.0, 1.0] if P >= 3 else [1.0 if _volea % 2 == 0 else -1.0]):
 						var o3 := pos + Vector2(lado * 18.0, -6)
-						var r: Dictionary = juego.rayos.nuevo(o3, (blanco - o3).angle(), o3.distance_to(blanco), 4.0, Color(1.0, 0.85, 0.45), 0.0, 0.09, false)
+						var r: Dictionary = juego.rayos.nuevo(o3, (blanco - o3).angle(), o3.distance_to(blanco), 2.6, Color(1.0, 0.8, 0.4), 0.0, 0.09, false)
+						r["estilo"] = "solar"
 						r["dps"] = (6.0 + 1.5 * P) / 0.09
 						r["dueno"] = idx
 				_volea += 1
 			if _cd <= 0.0:
 				_cd = 0.14
-				var c2 := Color(1.0, 0.78, 0.3, 0.6)
+				var c2 := Color(1.0, 0.76, 0.3, 0.85)
 				for lado in [-1.0, 1.0]:
-					_bala(pos + Vector2(lado * 12.0, -20), ARRIBA, 820.0, Balas.GRANO, c2, 5.5, 2.6 + 0.3 * P)
+					_bala(pos + Vector2(lado * 4.0, -24), ARRIBA, 860.0, Balas.GRANO, c2, 6.5, 2.6 + 0.3 * P)
 				Sfx.play("tiro_imperio")
 		"carronero":
 			if _cd <= 0.0:
@@ -608,11 +623,14 @@ func _soltar_carga() -> void:
 	if _carga < 0.3:
 		return
 	var k := _carga / 1.4
-	var o := pos + Vector2(0, -30)
-	var r: Dictionary = juego.rayos.nuevo(o, ARRIBA, 1000.0, 22.0 + 34.0 * k, Color(1.0, 0.68, 0.2), 0.0, 0.45, false)
-	r["dps"] = 220.0 + 260.0 * k + 30.0 * potencia
+	var o := pos + Vector2(0, -34) * ESC * 0.55            # punta de la proa
+	# estrecho (máx. ~1/3 del ancho de la nave), se abre rápido, se sostiene y se adelgaza
+	var r: Dictionary = juego.rayos.nuevo(o, ARRIBA, 1000.0, 8.0 + 9.0 * k, Color(1.0, 0.68, 0.2), 0.0, 0.45, false)
+	r["estilo"] = "solar"
+	r["dps"] = 300.0 + 360.0 * k + 40.0 * potencia
 	r["dueno"] = idx
-	juego.efectos.luz(o, 70.0 * k + 30.0, Color(1.0, 0.7, 0.3), 0.3, 1.0)
+	pos.y = minf(pos.y + 6.0 + 6.0 * k, GR.ALTO - 56.0)    # retroceso leve
+	juego.sacudir(1.5 + 2.0 * k)
 	Sfx.play("rayo")
 	_carga = 0.0
 
@@ -788,8 +806,11 @@ func activar_furia() -> void:
 	juego.sacudir(12.0)
 	match raza:
 		"imperio":
-			var ancho := (150.0 if nave == "heraldo" else 210.0) * kb
-			_rayo_furia = _rayo_propio(pos + Vector2(0, -30), ARRIBA, ancho * 0.5, 320.0, Color(1.0, 0.7, 0.25))
+			var ancho := minf((0.13 if nave == "heraldo" else 0.16) * kb, 0.18) * GR.ANCHO / 2.2
+			_rayo_furia = juego.rayos.nuevo(pos + Vector2(0, -30), ARRIBA, 1000.0, ancho, Color(1.0, 0.7, 0.25), 0.25, -1.0, false)
+			_rayo_furia["dps"] = 320.0
+			_rayo_furia["dueno"] = idx
+			_rayo_furia["estilo"] = "solar"
 			_rayo_furia["cancela"] = true
 		"marchitos":
 			# Marea de la cripta: las balas enemigas se vuelven serpientes aliadas
@@ -823,9 +844,24 @@ func _paso_furia(dt: float) -> void:
 			if not _rayo_furia.is_empty():
 				_rayo_furia["o"] = pos + Vector2(0, -30)
 				var w: float = float(_rayo_furia["ancho"]) * 2.2
-				juego.balas.cancelar_rect(Rect2(pos.x - w * 0.5, 0, w, pos.y))
-				if randf() < 0.5:
-					juego.efectos.luz(pos + Vector2(randf_range(-w * 0.4, w * 0.4), randf_range(0, pos.y)), 60.0, Color(1.0, 0.65, 0.25), 0.3, 0.5)
+				# la onda de gas que sale a los lados barre las balas (más ancha que el rayo)
+				juego.balas.cancelar_rect(Rect2(pos.x - w * 1.4, 0, w * 2.8, pos.y))
+				var part2: Particulas = juego.particulas
+				if part2 != null:
+					for s2 in [-1.0, 1.0]:
+						# onda lateral: trazos de gas dorado que salen a los lados (no manchas redondas)
+						var yy := randf_range(0, pos.y - 40.0)
+						part2.chispa(Vector2(pos.x + s2 * w * 0.3, yy), Vector2(s2 * randf_range(500, 800), randf_range(-60, 20)), 40.0,
+							Color(1.0, 0.62, 0.22), 0.35)
+						if randf() < 0.3:
+							part2.gas(Vector2(pos.x + s2 * w * 0.45, yy), randf_range(26, 40), Color(1.0, 0.55, 0.18, 0.3), 0.4,
+								Vector2(s2 * randf_range(300, 450), -20), 1.0, 1.6)
+				# se adelgaza al final y se apaga con brasas
+				if furia_t < 0.5:
+					_rayo_furia["ancho"] = float(_rayo_furia["ancho"]) * (1.0 - dt * 3.0)
+					if part2 != null:
+						part2.chispa(Vector2(pos.x + randf_range(-w * 0.3, w * 0.3), randf_range(0, pos.y)), Vector2(randf_range(-40, 40), 120), 8.0,
+							Color(1.0, 0.5, 0.15), 0.5)
 			if furia_t <= 0.0 and not _rayo_furia.is_empty():
 				_rayo_furia["vivo"] = false
 				_rayo_furia = {}
@@ -845,7 +881,7 @@ func _paso_furia(dt: float) -> void:
 				var off := randf() * TAU
 				for i in n:
 					_bala(pos, off + TAU * i / n, 620.0, Balas.ESPINA, Color(1.0, 0.3, 0.45, 0.8), 4.0, 4.0, 2)
-				juego.efectos.luz(pos, radio * 0.6, Color(1.0, 0.3, 0.45), 0.3, 0.35)
+				pass
 
 
 # ================================================================ golpes y roce
