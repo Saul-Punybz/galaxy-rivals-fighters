@@ -30,6 +30,10 @@ void fragment() {
 	} else if (f == 3 || f == 5) {
 		float w = mix(1.0, 0.08, q.y * 0.5 + 0.5);
 		d = max(abs(q.x) / max(w, 0.05), abs(q.y));
+	} else if (raza == 1) {
+		// Marchitos: gota/orbe alargado con la punta hacia donde va (se lee en una imagen fija)
+		float wg = mix(1.0, 0.28, smoothstep(-0.2, 1.0, q.y));
+		d = length(vec2(q.x / wg, q.y * 0.95));
 	} else {
 		d = length(q);
 	}
@@ -63,7 +67,7 @@ void fragment() {
 	// estela detrás de la cabeza (UV.y < hc - hl): tenue y deshilachada
 	float ty = clamp(((hc - hl) - UV.y) / (hc - hl), 0.0, 1.0);
 	float x = UV.x * 2.0 - 1.0;
-	if (raza == 1) x += sin(UV.y * 14.0 - TIME * 9.0) * 0.25 * ty;
+	if (raza == 1) x += sin(UV.y * 14.0 - TIME * 9.0) * 0.06 * ty;     // estela casi recta
 	float n = vruido(vec2(x * 3.0, UV.y * 9.0 - TIME * 6.0));
 	float cinta = (1.0 - abs(x) / mix(0.5, 0.08, ty)) + (n - 0.5) * 0.8 - ty * 0.6;
 	float est = smoothstep(0.0, 0.15, cinta) * step(UV.y, hc - hl) * (raza == 1 ? 0.42 : 0.26);

@@ -53,6 +53,21 @@ var _y_meta := 160.0
 var _x0 := 315.0
 var _giro_piezas := 0.0
 var _mats_disolver: Array = []
+# ataque legible (comunes): una sola forma por tipo, con permiso del director y aviso con dirección fija
+var grupo := -1
+var forma := ""
+var _w_at: Dictionary = {}
+var _aviso := -1.0
+var _dir := Vector2.DOWN
+var _obj := Vector2.ZERO
+var _cd_at := 1.0
+const AVISO := 0.5
+const AVISO_JEFE := 0.6
+const ATAQUE_JEFE := 1.2
+# jefes: un patrón a la vez (sesión: aviso → ataque ~1,2 s → respiro)
+var _ses: Dictionary = {}
+var _ses_i := 0
+var _ses_cd := 1.0
 
 
 static func crear(j, clave_: String, p: Vector2, mov_: Dictionary, elite_ := false, k_hp := 1.0) -> Enemigo:
@@ -70,6 +85,10 @@ static func crear(j, clave_: String, p: Vector2, mov_: Dictionary, elite_ := fal
 	e.pts = int(e.info["pts"]) * (3 if elite_ else 1)
 	for w in e.info["armas"]:
 		e.armas.append({"w": w, "cd": float(w["cd"]) * randf_range(0.2, 0.6) + 0.25, "est": {}})
+		if e._w_at.is_empty() and String(w["p"]) not in ["invocar", "reanimar"]:
+			e._w_at = w
+			e.forma = Patrones.forma_de(w)
+			e._cd_at = float(w["cd"]) * randf_range(0.3, 0.7) + 0.4
 	e._x0 = p.x
 	return e
 
@@ -267,6 +286,28 @@ func _avisos_armas() -> void:
 	if part == null or muerto or (jefe and (invul > 0.0 or muriendo >= 0.0)) or (not jefe and not entro):
 		return
 	var c: Color = GR.COLOR.get(fac, GR.COLOR["imperio"])[0]
+	# aviso legible: la boca se enciende y tres puntos marcan hacia dónde va a salir
+	if not jefe:
+		if _aviso >= 0.0 and forma != "rayo":
+			var k0 := 1.0 - _aviso / AVISO
+			part.marca(pos, (14.0 + r * 0.6) * (0.5 + 0.7 * k0), c, k0)
+			if forma not in ["anillo", "cruz"]:
+				for m in 3:
+					part.marca(pos + _dir * (r + 12.0 + m * 16.0), 7.0 + 4.0 * k0, c, k0 * (1.0 - m * 0.25))
+		return
+	if not _ses.is_empty() and float(_ses["aviso"]) > 0.0:
+		var a_s: Dictionary = _ses["a"]
+		var w_s: Dictionary = a_s["w"]
+		var k1 := 1.0 - float(_ses["aviso"]) / AVISO_JEFE
+		var o_s: Vector2 = _ses_origen()
+		part.marca(o_s, (30.0 + r * 0.5) * (0.5 + 0.7 * k1), c, k1)
+		var d_s: Vector2 = ((_ses["obj"] as Vector2) - o_s).normalized()
+		if String(w_s["p"]) in ["apuntado", "seno", "rafaga", "laser"]:
+			for m in 3:
+				part.marca(o_s + d_s * (40.0 + m * 22.0), 10.0 + 5.0 * k1, c, k1 * (1.0 - m * 0.25))
+		if titan():
+			_carga_titan(part, w_s, o_s, k1, c)
+	return
 	var lista: Array = [[armas, Vector2.ZERO]]
 	for p in piezas:
 		if p["viva"]:
@@ -401,9 +442,176 @@ func _mover(dt: float) -> void:
 		fuera = true
 
 
+## Enemigo común: invocar/reanimar con su recarga; el ataque, con permiso del director, aviso de
+## 0,5 s con la dirección fijada al empezarlo, y una sola forma recta.
+func _armas_comun(dt: float, o: Vector2) -> void:
+	for a in armas:
+		var w0: Dictionary = a["w"]
+		if String(w0["p"]) in ["invocar", "reanimar"]:
+			a["cd"] = float(a["cd"]) - dt * float(juego.cad_k)
+			if float(a["cd"]) <= 0.0:
+				a["cd"] = float(w0["cd"])
+				if String(w0["p"]) == "invocar":
+					juego.invocar(String(w0["tipo"]), int(w0.get("n", 2)), o)
+				else:
+					juego.reanimar(o, int(w0.get("n", 2)))
+	if _w_at.is_empty():
+		return
+	if _aviso >= 0.0:
+		_aviso -= dt
+		if _aviso < 0.0:
+			Patrones.disparar_forma(juego, fac, o, forma, _dir, _obj, _w_at)
+		return
+	_cd_at -= dt * float(juego.cad_k)
+	if _cd_at > 0.0:
+		return
+	var obj: Vector2 = juego.objetivo(o)
+	# nada dispara a menos de 25 % del alto del jugador
+	if o.y > obj.y - GR.ALTO * 0.25:
+		_cd_at = 0.3
+		return
+	var ok := false
+	if forma == "rayo":
+		ok = juego.pedir_ataque(0, 0.0, float(_w_at.get("aviso", 0.9)), float(_w_at.get("dur", 1.0)) + float(_w_at.get("aviso", 0.9)), grupo)
+	else:
+		ok = juego.pedir_ataque(Patrones.balas_de(forma, o, obj), Patrones.v_forma(_w_at), AVISO, 0.0, grupo)
+	if not ok:
+		_cd_at = randf_range(0.2, 0.5)
+		return
+	_cd_at = float(_w_at["cd"]) * 1.3
+	_obj = obj
+	_dir = Vector2.DOWN if forma == "muro" else (obj - o).normalized()
+	if forma == "rayo":
+		var est := {}
+		Patrones.disparar(juego, fac, o, _w_at, est)
+		if est.has("rayo"):
+			var ry: Dictionary = est["rayo"]
+			ry["sigue"] = self
+			ry["off"] = Vector2.ZERO
+	else:
+		_aviso = AVISO
+
+
+## Origen de la sesión de ataque de un jefe (la pieza puede moverse)
+func _ses_origen() -> Vector2:
+	var off: Vector2 = Vector2.ZERO
+	if _ses.has("pieza"):
+		off = (_ses["pieza"] as Dictionary)["off"]
+	var w: Dictionary = (_ses["a"] as Dictionary)["w"]
+	return pos + off + (w.get("off", Vector2.ZERO) as Vector2)
+
+
+static func _n_estimado(juego, w: Dictionary) -> int:
+	match String(w["p"]):
+		"espiral", "espiral_doble":
+			return int(w.get("brazos", 3)) * 2
+		"flor":
+			return int(w.get("petalos", 6)) * int(w.get("por", 5))
+		"rafaga":
+			return int(w.get("n", 6)) * int(w.get("lineas", 1))
+		"racimo":
+			return int(w.get("hijas", 12))
+		"laser", "barrido", "amarre", "cortina":
+			return int(w.get("n", 0))
+	return maxi(1, int(round(float(w.get("n", 8)) * float(juego.dens) * 1.5)))
+
+
+## Jefe: UN patrón a la vez. Aviso de 0,6 s con la dirección fijada, ~1,2 s de ataque de esa arma
+## (cada descarga solo si cabe entera en el tope), y respiro antes de la siguiente.
+func _armas_jefe(dt: float) -> void:
+	var cand: Array = []
+	for a in armas:
+		cand.append([a, null])
+	for p in piezas:
+		if p["viva"]:
+			for a in p["armas"]:
+				cand.append([a, p])
+	for c in cand:
+		var a0: Dictionary = c[0]
+		var w0: Dictionary = a0["w"]
+		if String(w0["p"]) in ["invocar", "reanimar"]:
+			a0["cd"] = float(a0["cd"]) - dt * float(juego.cad_k)
+			if float(a0["cd"]) <= 0.0:
+				a0["cd"] = float(w0["cd"])
+				if String(w0["p"]) == "invocar":
+					juego.invocar(String(w0["tipo"]), int(w0.get("n", 2)), pos)
+				else:
+					juego.reanimar(pos, int(w0.get("n", 2)))
+	if _ses.is_empty():
+		_ses_cd -= dt
+		if _ses_cd > 0.0:
+			return
+		var lista: Array = []
+		for c in cand:
+			if String((c[0] as Dictionary)["w"]["p"]) not in ["invocar", "reanimar"]:
+				lista.append(c)
+		if lista.is_empty():
+			return
+		var c2: Array = lista[_ses_i % lista.size()]
+		var a: Dictionary = c2[0]
+		var w: Dictionary = a["w"]
+		var es_rayo := String(w["p"]) in ["laser", "barrido", "amarre", "cortina", "relampago"]
+		var dur := (float(w.get("dur", 1.0)) + float(w.get("aviso", 0.9))) if es_rayo else 0.0
+		if not juego.pedir_ataque(_n_estimado(juego, w), float(w.get("v", 150.0)), AVISO_JEFE, dur):
+			_ses_cd = 0.2
+			return
+		_ses_i += 1
+		_ses = {"a": a, "aviso": AVISO_JEFE, "t": ATAQUE_JEFE, "rayo": es_rayo, "hecho": false}
+		if c2[1] != null:
+			_ses["pieza"] = c2[1]
+		var o: Vector2 = _ses_origen()
+		_ses["obj"] = juego.objetivo(o)
+		(a["est"] as Dictionary)["obj_fijo"] = _ses["obj"]
+		a["cd"] = 0.0
+		return
+	if _ses.has("pieza") and not bool((_ses["pieza"] as Dictionary)["viva"]):
+		_terminar_sesion()
+		return
+	if float(_ses["aviso"]) > 0.0:
+		_ses["aviso"] = float(_ses["aviso"]) - dt
+		return
+	_ses["t"] = float(_ses["t"]) - dt
+	var a3: Dictionary = _ses["a"]
+	var w3: Dictionary = a3["w"]
+	a3["cd"] = float(a3["cd"]) - dt * float(juego.cad_k) * 1.3
+	if float(a3["cd"]) <= 0.0 and not (bool(_ses["rayo"]) and bool(_ses["hecho"])):
+		a3["cd"] = maxf(float(w3["cd"]), 0.12)
+		if juego.balas.ene.n + _n_estimado(juego, w3) <= juego.tope_balas():
+			_fuego_jefe(a3, _ses_origen())
+			_ses["hecho"] = true
+	if float(_ses["t"]) <= 0.0:
+		_terminar_sesion()
+
+
+func _terminar_sesion() -> void:
+	if not _ses.is_empty():
+		((_ses["a"] as Dictionary)["est"] as Dictionary).erase("obj_fijo")
+	_ses = {}
+	_ses_cd = Juego.RESPIRO
+
+
+func _fuego_jefe(a: Dictionary, desde: Vector2) -> void:
+	var w: Dictionary = a["w"]
+	juego.dens_extra = 1.0
+	Patrones.disparar(juego, fac, desde, w, a["est"])
+	if juego.dibujar and juego.particulas != null:
+		var cc: Color = GR.COLOR.get(fac, GR.COLOR["imperio"])[0]
+		var fuerte := titan() and float(w.get("cd", 1.0)) >= 0.5
+		if fuerte:
+			_retro = 12.0
+			juego.sacudir(3.0)
+		if fuerte or randf() < 0.3:
+			juego.particulas.gas(desde, 60.0 if fuerte else 30.0, cc, 0.4, Vector2(0, 60), 1.2, 1.6)
+	if a["est"].has("rayo"):
+		var ry: Dictionary = a["est"]["rayo"]
+		ry["sigue"] = self
+		ry["off"] = desde - pos
+		a["est"].erase("rayo")
+
+
 func _armas(dt: float, lista: Array, o: Vector2) -> void:
-	# jefe: ráfagas de ~3.2 s con pausas de ~1.3 s para respirar y reacomodarse
-	if jefe and not inter and fmod(fase_t, 4.5) > 3.2:
+	if not jefe:
+		_armas_comun(dt, o)
 		return
 	for a in lista:
 		a["cd"] = float(a["cd"]) - dt * float(juego.cad_k) * (1.3 if jefe else 1.0)
@@ -521,10 +729,7 @@ func _paso_jefe(dt: float) -> void:
 	pos += vel * dt
 	_mover_piezas(dt)
 	if invul <= 0.0:
-		_armas(dt, armas, pos)
-		for p in piezas:
-			if p["viva"]:
-				_armas(dt, p["armas"], pos + (p["off"] as Vector2))
+		_armas_jefe(dt)
 	if fase_t >= tiempo_fase() or fase_hp <= 0.0:
 		_siguiente_fase()
 
@@ -561,6 +766,7 @@ func _mover_piezas(dt: float) -> void:
 
 
 func _siguiente_fase() -> void:
+	_terminar_sesion()
 	# quita lo que quedaba de la vida de la fase y cancela las balas
 	hp = maxf(0.0, hp - maxf(fase_hp, 0.0))
 	juego.cambio_de_fase(self)

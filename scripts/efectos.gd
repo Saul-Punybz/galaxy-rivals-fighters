@@ -109,8 +109,10 @@ func explosion(p: Vector2, tam: float, fac: String, grande := false) -> void:
 	# anticipación (destello corto) → golpe (gas de la raza que se abre con borde definido y
 	# chispas) → disipación (humo oscuro que sube y la erosión se come el gas)
 	# los Marchitos: gas más oscuro y corto, para no tapar balas
-	var osc := 0.45 if fac == "marchitos" else 1.0
-	var dur := 0.6 if fac == "marchitos" else 1.0
+	var osc := 0.35 if fac == "marchitos" else 1.0
+	var dur := 0.5 if fac == "marchitos" else 1.0
+	if fac == "marchitos":
+		tam *= 0.7              # nube chica y oscura: nunca tapa las balas
 	var n := int(round((2 + (4 if grande else 0)) * cantidad))
 	for i in n:
 		var off := Vector2.from_angle(randf() * TAU) * randf() * tam * 0.3

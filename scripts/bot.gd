@@ -26,7 +26,8 @@ func decidir(juego, j: Jugador) -> Dictionary:
 		if randf() < (1.0 - habil) * 0.25 and not ent.is_empty():
 			ent["mover"] = DIRS[randi() % DIRS.size()]
 		m["ent"] = ent
-		m["cuadros"] = int(round(lerpf(9.0, 1.0, habil)))
+		# jugador humano medio: reacciona con 0,25–0,35 s de retardo
+		m["cuadros"] = randi_range(15, 21) if habil < 1.0 else 1
 	else:
 		_t += GR.PASO
 	_memo[j.idx] = m
@@ -40,7 +41,7 @@ func _decidir(juego, j: Jugador) -> Dictionary:
 	var b: Balas = juego.balas
 	var p := j.pos
 	var cerca: Array = []
-	var R := 150.0
+	var R := 220.0
 	for i in b.ene.n:
 		var q := b.ene.pos[i]
 		if absf(q.x - p.x) < R and absf(q.y - p.y) < R:
@@ -53,6 +54,8 @@ func _decidir(juego, j: Jugador) -> Dictionary:
 	var mejor := Vector2.ZERO
 	var mejor_v := INF
 	var foco := cerca.size() > 14
+	# el bot medio trata como golpe la mitad del ancho VISIBLE de la nave (como un humano)
+	var hb: float = j.hitbox() if habil >= 1.0 else float(j.cfg["tam"]) * 0.6 / GR.K * 0.5
 	var vel := float(j.cfg["foco"] if foco else j.cfg["vel"])
 	for d in DIRS:
 		var pf: Vector2 = p + d * vel * 0.14
@@ -62,7 +65,7 @@ func _decidir(juego, j: Jugador) -> Dictionary:
 		for c in cerca:
 			for tt in [0.07, 0.14, 0.24]:
 				var qf: Vector2 = c[0] + c[1] * tt
-				var dd: float = (p + d * vel * tt).distance_to(qf) - float(c[2]) - j.hitbox()
+				var dd: float = (p + d * vel * tt).distance_to(qf) - float(c[2]) - hb
 				if dd < 30.0:
 					pel += (30.0 - dd) * (30.0 - dd) * (2.0 if dd < 6.0 else 1.0)
 		for r in juego.rayos.lista:

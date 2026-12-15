@@ -12,9 +12,9 @@ signal final_terminado
 const DIFICULTAD := {
 	# vel: velocidad de las balas enemigas · apuntadas: tope de balas apuntadas al jugador por segundo
 	# fuerza: multiplicador del daño del jugador · jefe: vida de los jefes
-	"asistido": {"dens": 0.55, "vel": 0.36, "cad": 0.6, "minimo": 4, "vidas": 5, "apuntadas": 4.0, "fuerza": 2.2, "jefe": 4.4},
-	"normal": {"dens": 0.85, "vel": 0.47, "cad": 0.85, "minimo": 7, "vidas": 3, "apuntadas": 9.0, "fuerza": 1.7, "jefe": 7.7},
-	"duro": {"dens": 1.1, "vel": 0.95, "cad": 1.2, "minimo": 9, "vidas": 2, "apuntadas": 40.0, "fuerza": 1.15, "jefe": 12.0},
+	"asistido": {"dens": 0.55, "vel": 0.55, "cad": 0.6, "minimo": 4, "vidas": 5, "apuntadas": 4.0, "fuerza": 2.2, "jefe": 4.4},
+	"normal": {"dens": 0.85, "vel": 0.7, "cad": 0.85, "minimo": 7, "vidas": 3, "apuntadas": 9.0, "fuerza": 1.7, "jefe": 7.7},
+	"duro": {"dens": 1.1, "vel": 1.1, "cad": 1.2, "minimo": 9, "vidas": 2, "apuntadas": 40.0, "fuerza": 1.15, "jefe": 12.0},
 }
 
 var config: Dictionary = {}          # {naves: [..], disps: [..], dificultad, nivel}
@@ -96,7 +96,9 @@ func iniciar(cfg: Dictionary) -> void:
 	invencible = bool(cfg.get("invencible", false))
 	calidad = int(cfg.get("calidad", Datos.calidad))
 	# el campo ocupa toda la ventana: su ancho sale del aspecto de la pantalla
-	if cfg.get("campo_fijo", false):
+	if cfg.has("aspecto"):
+		GR.fijar_campo(float(cfg["aspecto"]))
+	elif cfg.get("campo_fijo", false):
 		GR.fijar_campo(630.0 / 840.0)
 	else:
 		var vs := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1600, 900)
@@ -257,6 +259,10 @@ func cargar_nivel(n: int) -> void:
 		dens = float(d["dens"]) * lerpf(0.9, 1.1, curva)
 		cad_k = float(d["cad"]) * lerpf(0.9, 1.1, curva)
 	balas.vel_mult = vel_k
+	curvas = dificultad == "duro"
+	ataques.clear()
+	_respiro_hasta = 0.0
+	_grupo_cd.clear()
 	fuerza = float(d["fuerza"])
 	for e in enemigos:
 		e.quitar_nodo()
@@ -272,6 +278,7 @@ func cargar_nivel(n: int) -> void:
 	estado = "oleadas"
 	t_nivel = 0.0
 	_ev_i = 0
+	_en_espera.clear()
 	inter_hecho = false
 	jefe_actual = null
 	jefe_inter = null
@@ -345,7 +352,7 @@ func paso(dt: float) -> void:
 		dt *= 0.4
 	_apuntadas = maxf(0.0, _apuntadas - dt * float(DIFICULTAD[dificultad]["apuntadas"]))
 	_turno = maxf(0.0, _turno - dt)
-	balas.tope_enemigas = mini(_tope_calidad, tope_fuego())
+	balas.tope_enemigas = _tope_calidad        # el tope de ataques lo pone el director, sin recortar
 	t_total += dt
 	if estado == "final":
 		fondo.paso(dt, Enemigo.SCROLL * (1.0 + final_t * 1.5))
@@ -402,6 +409,9 @@ func paso(dt: float) -> void:
 	while k < _cola_reanimar.size():
 		var c: Dictionary = _cola_reanimar[k]
 		c["t"] = float(c["t"]) - dt
+		if float(c["t"]) <= 0.0 and comunes_en_pantalla() >= MAX_COMUNES:
+			_cola_reanimar.remove_at(k)          # no hay sitio: el despojo no se levanta
+			continue
 		if float(c["t"]) <= 0.0:
 			var pr: Vector2 = c["pos"]
 			pr.y = minf(pr.y, GR.ALTO * 0.55)       # nunca encima del jugador ni del HUD
@@ -444,6 +454,14 @@ func _director(dt: float) -> void:
 	var evs: Array = nivel["eventos"]
 	match estado:
 		"oleadas":
+			var k_e := 0
+			while k_e < _en_espera.size():
+				if float(_en_espera[k_e]["t"]) <= t_nivel:
+					var ev_e: Dictionary = _en_espera[k_e]
+					_en_espera.remove_at(k_e)
+					_lanzar_evento(ev_e)
+				else:
+					k_e += 1
 			while _ev_i < evs.size() and float(evs[_ev_i]["t"]) <= t_nivel:
 				_lanzar_evento(evs[_ev_i])
 				_ev_i += 1
@@ -499,6 +517,16 @@ func _lanzar_evento(ev: Dictionary) -> void:
 	var n := int(ev["n"])
 	if info.get("unico", false):
 		n = 1
+	# nunca más de 9 comunes a la vez: la formación entra recortada (o espera)
+	var comunes := comunes_en_pantalla()
+	if String(info.get("clase", "nave")) != "roca":
+		n = mini(n, MAX_COMUNES - comunes)
+		if n <= 0:
+			var ev2 := ev.duplicate()
+			ev2["t"] = t_nivel + 1.0
+			_en_espera.append(ev2)
+			return
+	_grupo_id += 1
 	var form: String = ev["form"]
 	var sep := float(ev.get("sep", 60.0)) * 1.7      # enemigos más grandes: formaciones más abiertas
 	var x0 := float(ev["x"]) * GR.ANCHO
@@ -530,7 +558,20 @@ func _lanzar_evento(ev: Dictionary) -> void:
 				p.y = -40.0 + off.y - 30.0
 		p.x = clampf(p.x, -300.0, GR.ANCHO + 300.0) if String(m.get("tipo", "")) in ["arco", "cruza"] else clampf(p.x, 50.0, GR.ANCHO - 50.0)
 		var e := Enemigo.crear(self, clave, p, m, bool(ev.get("elite", false)) and i == 0, hp_k)
+		e.grupo = _grupo_id
 		_agregar(e)
+
+
+const MAX_COMUNES := 9
+var _en_espera: Array = []           # formaciones que esperan a que haya sitio
+
+
+func comunes_en_pantalla() -> int:
+	var n := 0
+	for e in enemigos:
+		if not e.jefe and not e.muerto and not e.fuera and e.clase() != "roca" and e.pos.y < GR.ALTO + 40.0:
+			n += 1
+	return n
 
 
 func _agregar(e: Enemigo) -> void:
@@ -758,6 +799,7 @@ func invocar(tipo: String, n: int, desde: Vector2) -> void:
 			vivos += 1
 	if vivos > 40:
 		return
+	n = mini(n, MAX_COMUNES - comunes_en_pantalla())
 	for i in n:
 		var m := {"tipo": "arco", "lado": -1 if i % 2 == 0 else 1, "v": 170.0}
 		if tipo == "enredadera_semilla":
@@ -790,6 +832,75 @@ func sonar_disparo_enemigo(_fac: String) -> void:
 const TOPE_FUEGO_K := {"asistido": 0.7, "normal": 1.0, "duro": 1.6}
 var _tope_calidad := Balas.MAX_ENEMIGAS
 var _turno := 0.0
+
+
+# ---------------------------------------------------------------- director de ataques
+# Los enemigos piden permiso para atacar. Un ataque vivo cuenta hasta que su frente baja el 60 %
+# del alto; uno nuevo no empieza hasta que el anterior bajó el 35 % y pasó el respiro de ~1 s.
+# El tope de balas impide EMPEZAR un ataque; nunca lo recorta a medias.
+var curvas := false                  # solo DURO: balas con curva
+var ataques: Array = []              # {t0, fuego, fin, t35, n, jefe}
+var _respiro_hasta := 0.0
+var _grupo_cd := {}                  # formación → instante desde el que puede volver a atacar
+var _grupo_id := 0
+const RESPIRO := 1.0
+
+
+func max_ataques() -> int:
+	if dificultad == "asistido" or num <= 2:
+		return 1
+	if dificultad == "duro":
+		return 3
+	return 2
+
+
+## Balas enemigas en pantalla como máximo (NORMAL: niveles 1–2 → 20, 3–4 → 30, 5–8 → 40,
+## 9–12 → 50; jefes 45)
+func tope_balas() -> int:
+	var base := 20 if num <= 2 else (30 if num <= 4 else (40 if num <= 8 else 50))
+	if jefe_actual != null and is_instance_valid(jefe_actual) and not jefe_actual.muerto:
+		base = 45
+	return int(base * {"asistido": 0.8, "normal": 1.0, "duro": 1.6}.get(dificultad, 1.0))
+
+
+func ataques_vivos() -> int:
+	var n := 0
+	for a in ataques:
+		if float(a["fin"]) > t_total:
+			n += 1
+	return n
+
+
+## ¿Puede empezar un ataque de `n` balas a velocidad `v` (px/s, antes de vel_mult) con `aviso` s?
+## Si sí, queda registrado. `dur` > 0 para rayos (su vida en vez del recorrido).
+func pedir_ataque(n: int, v: float, aviso: float, dur := 0.0, grupo := -1) -> bool:
+	var i := 0
+	while i < ataques.size():
+		if float(ataques[i]["fin"]) <= t_total:
+			ataques.remove_at(i)
+		else:
+			i += 1
+	if t_total < _respiro_hasta or ataques.size() >= max_ataques():
+		return false
+	if not ataques.is_empty() and t_total < float(ataques[ataques.size() - 1]["t35"]):
+		return false
+	if grupo >= 0 and t_total < float(_grupo_cd.get(grupo, 0.0)):
+		return false
+	var pendientes := 0
+	for a in ataques:
+		if float(a["fuego"]) > t_total:
+			pendientes += int(a["n"])
+	if balas.ene.n + pendientes + n > tope_balas():
+		return false
+	var ve := maxf(v * balas.vel_mult, 40.0)
+	var fuego := t_total + aviso
+	var recorrido := (dur + 0.3) if dur > 0.0 else GR.ALTO * 0.6 / ve
+	var t35 := (dur * 0.5) if dur > 0.0 else GR.ALTO * 0.35 / ve
+	ataques.append({"t0": t_total, "fuego": fuego, "fin": fuego + recorrido, "t35": fuego + t35, "n": n})
+	_respiro_hasta = fuego + RESPIRO
+	if grupo >= 0:
+		_grupo_cd[grupo] = fuego + 2.5
+	return true
 
 
 func tope_fuego() -> int:
@@ -881,10 +992,18 @@ func enemigo_cercano_excepto(p: Vector2, maxd: float, excl: Array) -> Dictionary
 
 # ================================================================ recogidas
 
-func _soltar(tipo: String, p: Vector2, sub := "") -> void:
+func _soltar(tipo: String, p: Vector2, sub := "", forzar := false) -> void:
 	if tipo == "nucleo":
 		tipo = "mejora"
 		sub = "arma"
+	# nunca más de 2 fichas a la vez en pantalla (las que se caen al perder una vida sí entran)
+	if not forzar:
+		var fichas := 0
+		for o2 in items:
+			if not o2.get("flota", false):
+				fichas += 1
+		if fichas >= 2:
+			return
 	if tipo == "mejora":
 		_desde_nucleo = 0
 	var it := {"tipo": tipo, "sub": sub, "pos": p, "vel": Vector2(randf_range(-40, 40), -90), "t": 0.0, "nodo": null}
@@ -1118,7 +1237,7 @@ func _mejora_al_azar() -> String:
 
 ## Mejora que se cae al perder una vida: flota quieta unos segundos para recuperarla.
 func soltar_mejora(tipo: String, p: Vector2) -> void:
-	_soltar("mejora", Vector2(clampf(p.x, 30, GR.ANCHO - 30), clampf(p.y, 60, GR.ALTO - 60)), tipo)
+	_soltar("mejora", Vector2(clampf(p.x, 30, GR.ANCHO - 30), clampf(p.y, 60, GR.ALTO - 60)), tipo, true)
 	items[items.size() - 1]["flota"] = true
 
 
@@ -1268,6 +1387,7 @@ func _medir_y_rellenar(dt: float) -> void:
 	var minimo := int(DIFICULTAD[dificultad]["minimo"])
 	if jefe_inter != null and not jefe_inter.muerto:
 		minimo = int(minimo / 2)
+	minimo = mini(minimo, 6)
 	if activos < minimo and _relleno_cd <= 0.0 and not _pool_relleno.is_empty():
 		_relleno_cd = 1.1 if activos > 0 else 0.5
 		# variedad: otra clase que la última, y la mitad de las veces entran por un lado

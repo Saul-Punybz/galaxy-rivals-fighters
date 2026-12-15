@@ -56,6 +56,7 @@ func correr(main: Node) -> int:
 	_prueba_seleccion()
 	_prueba_corrida_corta()
 	_prueba_paso_libre()
+	_prueba_nivel_real()
 	await _prueba_pantallas()
 	if FileAccess.file_exists(Datos.ruta_records):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Datos.ruta_records))
@@ -140,7 +141,8 @@ func _prueba_patrones() -> void:
 	j.balas.vaciar()
 	var n2 := Patrones.disparar(j, "imperio", Vector2(315, 200), {"p": "anillo", "n": 20, "v": 100}, {})
 	ok("anillo de 20 crea 20 balas menos el hueco hacia el jugador", n2 >= 14 and n2 < 20 and j.balas.ene.n == n2, str(j.balas.ene.n))
-	# racimo revienta
+	# racimo revienta (las curvas y el racimo solo existen en DURO)
+	j.curvas = true
 	j.balas.vaciar()
 	Patrones.disparar(j, "imperio", Vector2(315, 100), {"p": "racimo", "v": 100, "hijas": 12, "t": 0.5}, {})
 	for k in 40:
@@ -161,7 +163,8 @@ func _prueba_patrones() -> void:
 	var ja := _juego(["heraldo"], 1, "asistido")
 	var jn := _juego(["heraldo"], 1, "normal")
 	ok("DURO más denso que NORMAL y que ASISTIDO", jd.dens > jn.dens and jn.dens > ja.dens and jd.vel_k > jn.vel_k and jn.vel_k > ja.vel_k)
-	ok("NORMAL: balas enemigas a menos de la mitad de la velocidad de DURO", jn.vel_k < jd.vel_k * 0.55)
+	# (NORMAL dispara mucho menos pero con balas más rápidas y claras: 2/3 de DURO como máximo)
+	ok("NORMAL: balas enemigas a menos de 2/3 de la velocidad de DURO", jn.vel_k < jd.vel_k * 0.67)
 	ok("NORMAL tiene 3 vidas, ASISTIDO 5, DURO 2", jn.jugadores[0].vidas == 3 and ja.jugadores[0].vidas == 5 and jd.jugadores[0].vidas == 2)
 	_fin(jn)
 	_fin(jd)
@@ -844,3 +847,107 @@ func _prueba_apoyo_protege() -> void:
 	p.invul = 0.0
 	ok("sin APOYO el golpe va al casco", p.golpear(20.0) == "casco")
 	_fin(j)
+
+
+## El NIVEL REAL en NORMAL (1 a 4, 16:9, con el bot jugando): en todo momento tope de balas, como
+## mucho los ataques vivos permitidos, toda bala recta, y siempre una salida de 2 s hacia adelante
+## para un círculo del ancho visible de la nave pesada a su velocidad real (sin esquiva ni bomba).
+func _prueba_nivel_real() -> void:
+	for num in [1, 2, 3, 4]:
+		var j := Juego.new()
+		j.manual = true
+		j.dibujar = false
+		_main.add_child(j)
+		j.iniciar({"naves": ["catedral"], "disps": ["teclado"], "dificultad": "normal", "nivel": num, "calidad": 0, "aspecto": 16.0 / 9.0, "invencible": true})
+		j.bot = Bot.new()
+		var p: Jugador = j.jugadores[0]
+		var sobre_tope := 0
+		var sobre_ataques := 0
+		var curvas := 0
+		var sin_salida := 0
+		var peor := ""
+		var max_balas := 0
+		var max_comunes := 0
+		for paso in 60 * 75:
+			if paso == 60 * 45:
+				j.saltar_a_jefe()       # los últimos 30 s, contra el jefe (un patrón a la vez, ≤45 balas)
+			j.paso(GR.PASO)
+			p.furia = 0.0                 # sin bomba
+			max_balas = maxi(max_balas, j.balas.ene.n)
+			max_comunes = maxi(max_comunes, j.comunes_en_pantalla())
+			if j.balas.ene.n > j.tope_balas():
+				sobre_tope += 1
+			if j.ataques_vivos() > j.max_ataques():
+				sobre_ataques += 1
+			for i in j.balas.ene.n:
+				if j.balas.ene.comp[i] != 0 or j.balas.ene.giro[i] != 0.0 or j.balas.ene.acc[i] != 0.0:
+					if curvas == 0:
+						print("CURVA comp %d giro %.2f acc %.2f forma %d t %.1f jefe %s" % [j.balas.ene.comp[i], j.balas.ene.giro[i], j.balas.ene.acc[i], j.balas.ene.forma[i], j.t_total, str(j.jefe_actual != null)])
+					curvas += 1
+			if paso % 15 == 0 and not _hay_salida(j, p.pos, float(p.cfg["vel"])):
+				sin_salida += 1
+				if peor == "":
+					peor = "t %.2f balas %d rayos %d pos %s jefe %s" % [j.t_nivel, j.balas.ene.n, j.rayos.lista.size(), str(p.pos), j.jefe_actual.clave if j.jefe_actual != null else "-"]
+					for r in j.rayos.lista:
+						peor += " [rayo ancho %.0f ang %.2f t %.2f aviso %.2f dur %.2f giro %s]" % [float(r["ancho"]), float(r["ang"]), float(r["t"]), float(r["aviso"]), float(r["dur"]), str(r.get("giro", 0))]
+		ok("nivel %d real + jefe: nunca sobre el tope de balas (máx %d)" % [num, max_balas], sobre_tope == 0, "%d cuadros" % sobre_tope)
+		ok("nivel %d real + jefe: como mucho %d ataques vivos" % [num, j.max_ataques()], sobre_ataques == 0, "%d cuadros" % sobre_ataques)
+		ok("nivel %d real: toda bala enemiga va recta" % num, curvas == 0, str(curvas))
+		ok("nivel %d real: siempre hay salida de 2 s para la nave pesada" % num, sin_salida == 0, "%d instantes sin salida; primero %s" % [sin_salida, peor])
+		ok("nivel %d real: no más de 9 enemigos comunes a la vez (máx %d)" % [num, max_comunes], max_comunes <= 9)
+		_fin(j)
+	# control: un muro completo que baja hacia la nave tiene que dejarla sin salida
+	var jc := _juego(["catedral"])
+	for x in range(0, int(GR.ANCHO) + 30, 30):
+		jc.balas.enemiga(Vector2(x, 560), Vector2(0, 300), 0, Color.WHITE, 6.0)
+	ok("la prueba de salida detecta un muro sin hueco", not _hay_salida(jc, Vector2(GR.ANCHO * 0.5, 760), 400.0))
+	_fin(jc)
+
+
+## ¿Puede la nave (círculo del ancho visible de la Catedral) sobrevivir 2 s desde `desde`? Las balas
+## van rectas: su posición futura es exacta. Los rayos cuentan mientras estén encendidos o a
+## punto de encenderse.
+func _hay_salida(j: Juego, desde: Vector2, vel: float) -> bool:
+	var CEL := 30.0
+	var DT := 0.1
+	var Y0 := 300.0
+	var radio_nave := Patrones.ancho_nave() * 0.5
+	var cols := int(GR.ANCHO / CEL)
+	var filas := int((GR.ALTO - Y0) / CEL)
+	var alc := {Vector2i(clampi(int(desde.x / CEL), 0, cols - 1), clampi(int((desde.y - Y0) / CEL), 0, filas - 1)): true}
+	var b := j.balas.ene
+	var t := 0.0
+	while t < 2.0:
+		t += DT
+		for k in maxi(1, int(floor(vel * DT / CEL))):
+			var nuevo := {}
+			for c in alc:
+				for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var c3: Vector2i = c + d
+					if c3.x >= 0 and c3.x < cols and c3.y >= 0 and c3.y < filas:
+						nuevo[c3] = true
+			alc = nuevo
+		var tapa := {}
+		for i in b.n:
+			var q: Vector2 = b.pos[i] + b.vel[i] * t
+			if q.y < Y0 - 80.0 or q.y > GR.ALTO + 80.0:
+				continue
+			var rr: float = b.rad[i] * 0.8 + radio_nave
+			for cx in range(int((q.x - rr) / CEL), int((q.x + rr) / CEL) + 1):
+				for cy in range(int((q.y - Y0 - rr) / CEL), int((q.y - Y0 + rr) / CEL) + 1):
+					if Vector2(cx * CEL + CEL * 0.5, cy * CEL + CEL * 0.5 + Y0).distance_to(q) < rr:
+						tapa[Vector2i(cx, cy)] = true
+		for r in j.rayos.lista:
+			if not r["enemigo"]:
+				continue
+			var tr := float(r["t"]) + t
+			var on := tr >= float(r["aviso"]) and (float(r["dur"]) < 0.0 or tr <= float(r["aviso"]) + float(r["dur"]))
+			if on:
+				for c in alc:
+					if Rayos.distancia(r, Vector2(c.x * CEL + CEL * 0.5, c.y * CEL + CEL * 0.5 + Y0)) < float(r["ancho"]) * 0.9 + radio_nave:
+						tapa[c] = true
+		for c in tapa:
+			alc.erase(c)
+		if alc.is_empty():
+			return false
+	return true

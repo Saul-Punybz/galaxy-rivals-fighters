@@ -17,6 +17,121 @@ static func paso_min() -> float:
 	return 3.0 * 9.4 * 0.6 / GR.K
 
 
+## Ancho visible de la nave pesada (Catedral), en px del campo
+static func ancho_nave() -> float:
+	return 9.4 * 0.6 / GR.K
+
+
+# ================================================================ formas legibles
+# Los enemigos comunes atacan con UNA forma por tipo, siempre la misma, con balas rectas a velocidad
+# constante y equiespaciadas: LINEA (columna de 4) · PAR (dos juntas) · ABANICO3/ABANICO5 (ángulos
+# iguales, con paso para la nave entre vecinas a la distancia del jugador) · ANILLO (completo, con
+# paso) · MURO (tramo sólido con un hueco de 2,5 naves) · CRUZ (4 brazos de 2) · RAYO (los láseres
+# con aviso). El ataque lo autoriza el director de juego (`Juego.pedir_ataque`).
+const FORMAS := ["linea", "par", "abanico3", "abanico5", "anillo", "muro", "cruz", "rayo"]
+
+
+## La forma de un arma de enemigo común (sale de su patrón original)
+static func forma_de(w: Dictionary) -> String:
+	var n := int(w.get("n", 1))
+	match String(w["p"]):
+		"apuntado", "seno":
+			return "linea" if n <= 1 else ("par" if n == 2 else ("abanico3" if n <= 3 else "abanico5"))
+		"rafaga":
+			var lin := int(w.get("lineas", 1))
+			return "linea" if lin <= 1 else ("par" if lin == 2 else "abanico5")
+		"anillo", "racimo", "retardo", "gravedad", "flor":
+			return "anillo"
+		"espiral", "espiral_doble":
+			return "cruz"
+		"muro", "rejilla", "lluvia", "cortina", "relampago":
+			return "muro"
+		"laser", "barrido", "amarre":
+			return "rayo"
+	return "linea"
+
+
+## Velocidad de las formas (antes de vel_mult): rápidas, para que un ataque no se quede flotando
+## mezclado con el siguiente
+static func v_forma(w: Dictionary) -> float:
+	return maxf(float(w.get("v", 150.0)), 150.0) * 1.3
+
+
+## Cuántas balas suelta una forma (para pedir permiso antes de empezar: el tope nunca corta)
+static func balas_de(forma: String, o: Vector2, obj: Vector2) -> int:
+	match forma:
+		"linea": return 4
+		"par": return 2
+		"abanico3": return 3
+		"abanico5": return 5
+		"anillo": return _n_anillo(o, obj)
+		"muro": return 10
+		"cruz": return 8
+		_: return 0
+
+
+static func _n_anillo(o: Vector2, obj: Vector2) -> int:
+	# separación entre vecinas a la distancia del jugador: ≥ 1,4 naves pesadas
+	var d := maxf(o.distance_to(obj), 260.0)
+	return clampi(int(TAU * d / (ancho_nave() * 1.5)), 6, 10)
+
+
+## Dispara una forma desde `o` en la dirección `dir` (fijada al empezar el aviso). Velocidad `v`
+## (antes de vel_mult). Devuelve las balas creadas.
+static func disparar_forma(juego, faccion: String, o: Vector2, forma: String, dir: Vector2, obj: Vector2, w: Dictionary) -> int:
+	var b: Balas = juego.balas
+	b.raza_actual = float(Balas.RAZA_IDX.get(faccion, 0.0))
+	b.forma_forzada = 4 if faccion == "marchitos" else -1
+	b.radio_k = 1.25
+	var col := _color(juego, faccion, w)
+	var f := int(w.get("f", 0))
+	var v := v_forma(w)
+	var r := maxf(float(w.get("r", 6.0)), 6.0)
+	var a0 := dir.angle()
+	var hechas := 0
+	var anv := ancho_nave()
+	match forma:
+		"linea":
+			for k in 4:
+				hechas += int(b.enemiga(o - dir * k * 26.0, dir * v, f, col, r) >= 0)
+		"par":
+			var lat := dir.orthogonal()
+			for s in [-1.0, 1.0]:
+				hechas += int(b.enemiga(o + lat * s * 13.0, dir * v, f, col, r) >= 0)
+		"abanico3", "abanico5":
+			var n := 3 if forma == "abanico3" else 5
+			var d := maxf(o.distance_to(obj), 260.0)
+			var paso := maxf(anv * 1.5 / d, deg_to_rad(14.0))
+			for k in n:
+				var a := a0 + (k - (n - 1) * 0.5) * paso
+				hechas += int(b.enemiga(o, Vector2.from_angle(a) * v, f, col, r) >= 0)
+		"anillo":
+			var n2 := _n_anillo(o, obj)
+			for k in n2:
+				var a := a0 + TAU * (k + 0.5) / n2       # el jugador queda ENTRE dos balas
+				hechas += int(b.enemiga(o, Vector2.from_angle(a) * v, f, col, r) >= 0)
+		"muro":
+			# tramo horizontal sólido (cada 30 px) con un hueco de 2,5 naves donde está el jugador
+			var hueco := anv * 2.5
+			var hx := clampf(obj.x, hueco * 0.5 + 20.0, GR.ANCHO - hueco * 0.5 - 20.0)
+			for s in [-1.0, 1.0]:
+				for k in 5:
+					var x: float = hx + s * (hueco * 0.5 + 15.0 + k * 30.0)
+					if x > 0.0 and x < GR.ANCHO:
+						hechas += int(b.enemiga(Vector2(x, o.y), Vector2(0, v), f, col, r) >= 0)
+		"cruz":
+			var giro := 0.0 if int(juego.t_total * 0.5) % 2 == 0 else PI * 0.25
+			for k in 4:
+				var a := PI * 0.5 + giro + TAU * k / 4.0
+				for m in 2:
+					hechas += int(b.enemiga(o + Vector2.from_angle(a) * m * 30.0, Vector2.from_angle(a) * v, f, col, r) >= 0)
+	b.forma_forzada = -1
+	b.radio_k = 1.0
+	if hechas > 0 and juego.has_method("sonar_disparo_enemigo"):
+		juego.sonar_disparo_enemigo(faccion)
+	return hechas
+
+
 const NOMBRES := ["apuntado", "anillo", "espiral", "espiral_doble", "muro", "lluvia", "seno", "racimo",
 	"gravedad", "laser", "barrido", "rafaga", "flor", "rejilla", "retardo", "amarre", "relampago", "cortina"]
 
@@ -51,10 +166,23 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 	var forma := int(w.get("f", 0))
 	var v := float(w.get("v", 160.0))
 	var r := float(w.get("r", 5.0))
-	var obj: Vector2 = juego.objetivo(o)
+	# lo apuntado fija la dirección al empezar el aviso, no al disparar
+	var obj: Vector2 = est.get("obj_fijo", juego.objetivo(o))
 	var a_obj := (obj - o).angle()
 	var hechas := 0
-	match String(w["p"]):
+	var n_antes: int = b.ene.n
+	# NORMAL y ASISTIDO: toda bala va recta a velocidad constante (curvas solo en DURO)
+	var p_nombre := String(w["p"])
+	if not juego.curvas:
+		match p_nombre:
+			"seno": p_nombre = "apuntado"
+			"racimo", "retardo", "gravedad":
+				p_nombre = "anillo"
+				if String(w["p"]) == "racimo":
+					w = w.duplicate()
+					w["n"] = int(w.get("hijas", 12))
+			"lluvia": p_nombre = "muro"
+	match p_nombre:
 		"apuntado":
 			var n: int = juego.cupo_apuntado(_n(juego, w, 3))
 			var ab := deg_to_rad(float(w.get("ab", 30.0)))
@@ -171,7 +299,8 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 			for l in lin:
 				var a := a_obj + (0.0 if lin == 1 else lerpf(-ab * 0.5, ab * 0.5, float(l) / (lin - 1)))
 				for k in n:
-					var i := b.enemiga(o, Vector2.from_angle(a) * v * (1.0 + 0.09 * k), forma, col if k % 3 != 2 else _color(juego, faccion, {"c": 1}), r)
+					var dk := Vector2.from_angle(a)
+					var i := b.enemiga(o - dk * k * 24.0 if not juego.curvas else o, dk * v * (1.0 if not juego.curvas else 1.0 + 0.09 * k), forma, col if k % 3 != 2 else _color(juego, faccion, {"c": 1}), r)
 					hechas += int(i >= 0)
 			if w.get("con_laser", false):
 				juego.rayos.nuevo(o, a_obj, 900.0, 3.0, GR.COLOR[GR.BROTES][0], 0.25, 0.15, true)
@@ -245,6 +374,11 @@ static func disparar(juego, faccion: String, o: Vector2, w: Dictionary, est: Dic
 				hechas += int(b.enemiga(o, Vector2.from_angle(PI * 0.5 + (k - m * 0.5) * 0.15) * v, forma, col, r) >= 0)
 		_:
 			push_warning("Patrón desconocido: %s" % w["p"])
+	if not juego.curvas:
+		for i in range(n_antes, b.ene.n):
+			b.ene.comp[i] = 0
+			b.ene.giro[i] = 0.0
+			b.ene.acc[i] = 0.0
 	if hechas > 0 and juego.has_method("sonar_disparo_enemigo"):
 		juego.sonar_disparo_enemigo(faccion)
 	return hechas
