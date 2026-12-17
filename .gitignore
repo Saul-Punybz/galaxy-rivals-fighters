@@ -4,3 +4,6 @@ models/*
 capturas/
 .DS_Store
 build/
+reel/material/
+reel/audio/
+reel/salida/

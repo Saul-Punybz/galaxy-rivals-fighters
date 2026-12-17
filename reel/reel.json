@@ -1,0 +1,151 @@
+{
+ "salida": "salida/reel_fighters_base.mp4",
+ "voz": "audio/voz.mp3",
+ "palabras": "palabras.json",
+ "escenas": [
+  {
+   "seg": 2.5,
+   "tipo": "video",
+   "fuente": "material/tomas/gancho.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "2",
+   "rotulo": "comentario en facebook"
+  },
+  {
+   "seg": 1.4,
+   "tipo": "video",
+   "fuente": "material/tomas/rts.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "1",
+   "rotulo": "galaxy rivals"
+  },
+  {
+   "seg": 3.0,
+   "tipo": "video",
+   "fuente": "material/tomas/faltan.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "3",
+   "rotulo": "el problema"
+  },
+  {
+   "seg": 1.75,
+   "tipo": "video",
+   "fuente": "material/tomas/otro.mov",
+   "inicio": 0,
+   "audio": false,
+   "pose": "1",
+   "rotulo": "hice otro"
+  },
+  {
+   "seg": 1.77,
+   "tipo": "video",
+   "fuente": "material/tomas/lunes.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "4",
+   "rotulo": "lunes, 10:32 p.m."
+  },
+  {
+   "seg": 2.43,
+   "tipo": "video",
+   "fuente": "material/tomas/martes.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "2",
+   "rotulo": "martes"
+  },
+  {
+   "seg": 1.95,
+   "tipo": "video",
+   "fuente": "material/tomas/titulo.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "1",
+   "rotulo": "galaxy rivals: fighters"
+  },
+  {
+   "seg": 3.0,
+   "tipo": "video",
+   "fuente": "material/tomas/pilotea.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "2e",
+   "rotulo": "ahora las piloteas tú"
+  },
+  {
+   "seg": 0.87,
+   "tipo": "video",
+   "fuente": "material/tomas/n3.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "4",
+   "rotulo": "3 facciones"
+  },
+  {
+   "seg": 0.88,
+   "tipo": "video",
+   "fuente": "material/tomas/n6.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "2",
+   "rotulo": "6 naves"
+  },
+  {
+   "seg": 0.93,
+   "tipo": "video",
+   "fuente": "material/tomas/n12.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "1",
+   "rotulo": "12 niveles"
+  },
+  {
+   "seg": 3.3000000000000003,
+   "tipo": "video",
+   "fuente": "material/tomas/jefe.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "3",
+   "rotulo": "jefe: catacumba"
+  },
+  {
+   "seg": 1.67,
+   "tipo": "video",
+   "fuente": "material/tomas/panas.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "1",
+   "rotulo": "cooperativo"
+  },
+  {
+   "seg": 1.15,
+   "tipo": "video",
+   "fuente": "material/tomas/sale.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "2",
+   "rotulo": "próxima semana"
+  },
+  {
+   "seg": 0.9,
+   "tipo": "video",
+   "fuente": "material/tomas/quieres.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "5",
+   "rotulo": "¿lo quieres jugar?"
+  },
+  {
+   "seg": 3.93,
+   "tipo": "video",
+   "fuente": "material/tomas/cta.mov",
+   "inicio": 0,
+   "audio": true,
+   "pose": "5",
+   "rotulo": "escribe galaxy"
+  }
+ ]
+}

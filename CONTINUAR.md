@@ -6,6 +6,12 @@ Shooter vertical tipo danmaku, spin-off original del RTS Galactic Rivals (Fronte
 - 12 niveles con final.
 - Firma del juego: injertos, roce y bomba con recarga.
 
+## Reel de Fighters (17 dic) — montado, SIN publicar
+- `reel/salida/reel_fighters_v1.mp4` (31 s) y `reel/CAPTION.txt`; copia en iCloud → Social Media → Reels (`reel_fighters_v1.mp4`, `CAPTION_FIGHTERS.txt`). Lo sube Saul desde el teléfono.
+- Gancho: comentario real de Facebook en el reel 2 de Galaxy Rivals ("Donde se puede jugar", "Me avisas"). Sale con el nombre y la foto de perfil de quien comentó.
+- **Promesa pública: sale la próxima semana (21–27 dic) y quien escriba GALAXY recibe el link.** Falta para cumplirla: escoger plataforma, exportar y probar el juego fuera de esta Mac, reducir `models/` (677 MB) y tener una página con el link.
+- Rehacer: `python3 reel/preparar.py`, luego `montar_reel.py reel/reel.json` (skill instagram-reels-juegos) y `reel/final.sh`. Material y audio no van en git.
+
 ## ▶ PARA SEGUIR (15 dic, tarde) — pausado por Saul, se retoma después
 
 **Ya en `main`** (`--prueba`: 359 pasan, 0 fallan):
