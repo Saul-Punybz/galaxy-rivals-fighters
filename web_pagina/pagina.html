@@ -43,6 +43,9 @@ kbd{font:inherit;background:rgba(235,229,217,.16);border-radius:8px;padding:2px 
 <script src="$GODOT_URL"></script>
 <script>
 const CONFIG = $GODOT_CONFIG, HILOS = $GODOT_THREADS_ENABLED;
+// pruebas: ?args=--auto --stats
+const extra = new URLSearchParams(location.search).get('args');
+if (extra) CONFIG.args = ['--', ...extra.split(' ')];
 const $ = id => document.getElementById(id);
 const avisar = t => { $('aviso').textContent = t; $('aviso').hidden = false; };
 // todavía no hay controles táctiles

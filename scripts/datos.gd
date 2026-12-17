@@ -24,6 +24,8 @@ static var solo_lectura := false         # --auto, --captura y vitrinas: no se e
 static func cargar_opciones() -> void:
 	var c := ConfigFile.new()
 	calidad = BAJA if GR.es_movil() else ALTA
+	if OS.has_feature("web"):
+		calidad = MEDIA                  # el navegador rinde menos
 	if c.load(OPCIONES) == OK:
 		# opciones de antes de la vista nativa (v2): en escritorio pasan a ALTA
 		if int(c.get_value("video", "version", 1)) >= 2:

@@ -218,10 +218,33 @@ func _armar_vista() -> void:
 
 ## Resolución de la vista 3D: el tamaño real en píxeles del campo en la ventana (nativa en ALTA,
 ## ~0.8 en MEDIA, ~0.6 en BAJA). Sin ventana, el tamaño lógico.
+var escala_web := 1.0
+var _web_t := 0.0
+var _web_n := 0
+
+## Solo navegador: cada segundo mira los cuadros y, si van lentos, dibuja el campo más chico.
+func _ajustar_web(delta: float) -> void:
+	_web_t += delta
+	_web_n += 1
+	if _web_t < 1.0:
+		return
+	var fps := _web_n / _web_t
+	_web_t = 0.0
+	_web_n = 0
+	if fps < 52.0 and escala_web > 0.5:
+		escala_web = maxf(0.5, escala_web - 0.15)
+		if escala_web < 0.8:
+			vista.msaa_3d = Viewport.MSAA_DISABLED
+		vista.size = _tam_vista()
+
+
 func _tam_vista() -> Vector2i:
 	var k: float = [0.6, 0.8, 1.0][calidad]
 	var r := rect_campo() if is_inside_tree() else Rect2(0, 0, GR.ANCHO, GR.ALTO)
 	var px := r.size * VistaNativa.escala_pixeles(self) * k
+	if OS.has_feature("web"):
+		# en el navegador: tope de 900 líneas y una escala que baja sola si no llega a 60 cuadros
+		px *= minf(1.0, 900.0 / maxf(px.y, 1.0)) * escala_web
 	return Vector2i(maxi(64, int(px.x)), maxi(64, int(px.y)))
 
 
@@ -347,6 +370,8 @@ func _physics_process(_dt: float) -> void:
 func _process(delta: float) -> void:
 	if dibujar:
 		dibujar_todo()
+	if OS.has_feature("web") and vista != null and not pausado and t_total > 2.0:
+		_ajustar_web(delta)
 	if stats:
 		_fps_t += delta
 

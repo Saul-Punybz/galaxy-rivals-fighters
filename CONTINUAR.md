@@ -11,8 +11,10 @@ Shooter vertical tipo danmaku, spin-off original del RTS Galactic Rivals (Fronte
 - Rehacer y subir: `blender -b --factory-startup -P herramientas/modelos_web.py -- models build/web_models` (solo si cambian modelos) → `zsh herramientas/construir_web.sh` → `rsync -a --exclude .vercel build/web/ build/galaxy-rivals-fighters/` → dentro de esa carpeta, `vercel deploy --prod --yes`. Plantillas web de Godot 4.7.2 ya instaladas.
 - Modelos livianos: 594 MB → 90 MB, sin mallas rotas. El despliegue pesa 89 MB y el tope de Vercel Hobby por CLI es 100 MB.
 - Cada persona nueva baja ~63 MB; con 100 GB al mes son ~1,600 cargas. Si se pasa, Vercel pausa la cuenta.
+- **Respuesta (17 dic, Saul: "la reacción es muy lenta"):** en web el campo se dibuja a 900 líneas como máximo, calidad MEDIA, y baja solo si no llega a 52 FPS (`_ajustar_web` en `juego.gd`). De 39 a 73–90 FPS en su M4. Naves ~25 % menos de tiempo de cruce en todas las versiones (`cruce` en `jugador.gd`): Heraldo 1.6→1.2 s, Catedral 2.1→1.6. `--prueba`: 359 pasan. Balance de jefes sin volver a medir con esa velocidad. Falta que Saul lo sienta.
+- Medir en línea: `?args=--auto --nave=tronco --nivel=2 --stats`. El paquete lleva su huella en el nombre, así cada versión nueva se baja sola.
 - Página de entrada: `web_pagina/pagina.html` (nada se baja hasta darle a JUGAR).
-- Visto en Chrome: menú, selección y nivel 1, sin errores en la consola; 39 FPS en una lectura (M4). **Sin probar:** los demás niveles, Windows, otras computadoras, gamepad. La letra no es la del juego de escritorio (en web no hay fuentes del sistema).
+- Visto en Chrome: menú, selección y nivel 1, sin errores en la consola; **Sin probar:** los demás niveles, Windows, otras computadoras, gamepad. La letra no es la del juego de escritorio (en web no hay fuentes del sistema).
 
 ## Reel de Fighters — PUBLICADO 17 dic en Instagram y Facebook
 - instagram.com/buscasaul/reel/DhEJRDDvYww/ (31 s, etiqueta de IA). Lo publicó Claude por orden de Saul, también en su perfil de Facebook.

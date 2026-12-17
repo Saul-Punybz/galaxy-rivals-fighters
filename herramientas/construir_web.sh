@@ -20,4 +20,8 @@ cp ../../web_pagina/pagina.html web_pagina/
 rm -rf ../web/*(N)
 godot --headless --path . --export-release Web "$PWD/../web/index.html" 2>&1 | grep -E 'ERROR|error' || true
 cp ../../web_pagina/{logo.svg,portada.jpg,vercel.json} ../web/
+# el paquete lleva su huella en el nombre: el navegador lo guarda, y cada versión nueva se baja sola
+H=$(shasum ../web/index.pck | cut -c1-10)
+mv ../web/index.pck ../web/fighters-$H.pck
+sed -i '' "s/\"index\.pck\":/\"fighters-$H.pck\":/; s/const CONFIG = {/const CONFIG = {\"mainPack\":\"fighters-$H.pck\",/" ../web/index.html
 ls -la ../web; du -sh ../web
