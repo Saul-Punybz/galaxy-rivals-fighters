@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galaxy Rivals: Fighters</title>
+<meta name="description" content="3 facciones, 6 naves, 12 niveles. Juégalo en tu navegador.">
+<meta property="og:title" content="Galaxy Rivals: Fighters">
+<meta property="og:description" content="3 facciones, 6 naves, 12 niveles. Juégalo en tu navegador.">
+<meta property="og:image" content="/portada.jpg">
+<meta name="theme-color" content="#05060f">
+$GODOT_HEAD_INCLUDE
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#05060f;color:#ebe5d9;font-family:"Avenir Next Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;overflow:hidden}
+#canvas{position:fixed;inset:0;display:block;outline:none;touch-action:none}
+#inicio{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(14px,3vh,30px);padding:20px;background:linear-gradient(rgba(5,6,15,.55),rgba(5,6,15,.88)),url(/portada.jpg) center/cover;text-align:center}
+#inicio img{width:min(420px,64vw);max-height:38vh}
+h1{margin:0;font-size:clamp(44px,9vw,92px);line-height:.9;font-weight:800;color:#f7c548;letter-spacing:.02em}
+button{font:inherit;font-weight:800;font-size:clamp(28px,4vw,40px);letter-spacing:.04em;color:#05060f;background:#ff5c1f;border:0;border-radius:999px;padding:.35em 1.6em;cursor:pointer}
+button:hover{background:#ff7a47}
+button:focus-visible{outline:4px solid #ebe5d9;outline-offset:4px}
+.teclas{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px;font-size:20px;font-weight:600}
+kbd{font:inherit;background:rgba(235,229,217,.16);border-radius:8px;padding:2px 10px;margin-right:6px}
+#barra{width:min(420px,70vw);height:12px;border-radius:99px;background:rgba(235,229,217,.2);overflow:hidden}
+#barra i{display:block;height:100%;width:0;background:#f7c548}
+#aviso{font-size:22px;font-weight:600;max-width:34ch;margin:0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Tu navegador no puede mostrar el juego.</canvas>
+<main id="inicio">
+  <img src="/logo.svg" alt="Galaxy Rivals">
+  <h1>FIGHTERS</h1>
+  <button id="jugar">JUGAR</button>
+  <div id="barra" role="progressbar" aria-label="Cargando" hidden><i></i></div>
+  <p id="aviso" role="status" hidden></p>
+  <div class="teclas" id="teclas">
+    <span><kbd>Flechas</kbd>mover</span><span><kbd>Z</kbd>disparar</span><span><kbd>X</kbd>bomba</span><span><kbd>C</kbd>esquivar</span><span><kbd>Shift</kbd>foco</span>
+  </div>
+</main>
+<script src="$GODOT_URL"></script>
+<script>
+const CONFIG = $GODOT_CONFIG, HILOS = $GODOT_THREADS_ENABLED;
+const $ = id => document.getElementById(id);
+const avisar = t => { $('aviso').textContent = t; $('aviso').hidden = false; };
+// todavía no hay controles táctiles
+if (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) {
+  $('jugar').hidden = $('teclas').hidden = true;
+  avisar('Ábrelo en una computadora, en Chrome.');
+}
+$('jugar').onclick = () => {
+  const falta = Engine.getMissingFeatures({ threads: HILOS });
+  if (falta.length) { avisar('Este navegador no puede correr el juego. Prueba con Chrome actualizado.'); return; }
+  $('jugar').hidden = true; $('barra').hidden = false;
+  new Engine(CONFIG).startGame({ onProgress: (a, t) => { if (t > 0) { const p = Math.min(100, 100 * a / t); $('barra').firstElementChild.style.width = p + '%'; $('barra').setAttribute('aria-valuenow', Math.round(p)); } } })
+    .then(() => { $('inicio').remove(); $('canvas').focus(); })
+    .catch(e => { console.error(e); $('barra').hidden = true; $('jugar').hidden = false; avisar('No cargó. Dale a JUGAR otra vez.'); });
+};
+</script>
+</body>
+</html>

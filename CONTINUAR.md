@@ -6,11 +6,19 @@ Shooter vertical tipo danmaku, spin-off original del RTS Galactic Rivals (Fronte
 - 12 niveles con final.
 - Firma del juego: injertos, roce y bomba con recarga.
 
-## Reel de Fighters (17 dic) — montado, SIN publicar
-- `reel/salida/reel_fighters_v1.mp4` (31 s) y `reel/CAPTION.txt`; copia en iCloud → Social Media → Reels (`reel_fighters_v1.mp4`, `CAPTION_FIGHTERS.txt`). Lo sube Saul desde el teléfono.
-- Gancho: comentario real de Facebook en el reel 2 de Galaxy Rivals ("Donde se puede jugar", "Me avisas"). Sale con el nombre y la foto de perfil de quien comentó.
-- **Promesa pública: sale la próxima semana (21–27 dic) y quien escriba GALAXY recibe el link.** Falta para cumplirla: escoger plataforma, exportar y probar el juego fuera de esta Mac, reducir `models/` (677 MB) y tener una página con el link.
-- Rehacer: `python3 reel/preparar.py`, luego `montar_reel.py reel/reel.json` (skill instagram-reels-juegos) y `reel/final.sh`. Material y audio no van en git.
+## EN LÍNEA (17 dic) — https://galaxy-rivals-fighters.vercel.app
+- Se juega en Chrome en computadora. **Sin teléfono** (faltan controles táctiles): ahí sale "Ábrelo en una computadora, en Chrome."
+- Rehacer y subir: `blender -b --factory-startup -P herramientas/modelos_web.py -- models build/web_models` (solo si cambian modelos) → `zsh herramientas/construir_web.sh` → `rsync -a --exclude .vercel build/web/ build/galaxy-rivals-fighters/` → dentro de esa carpeta, `vercel deploy --prod --yes`. Plantillas web de Godot 4.7.2 ya instaladas.
+- Modelos livianos: 594 MB → 90 MB, sin mallas rotas. El despliegue pesa 89 MB y el tope de Vercel Hobby por CLI es 100 MB.
+- Cada persona nueva baja ~63 MB; con 100 GB al mes son ~1,600 cargas. Si se pasa, Vercel pausa la cuenta.
+- Página de entrada: `web_pagina/pagina.html` (nada se baja hasta darle a JUGAR).
+- Visto en Chrome: menú, selección y nivel 1, sin errores en la consola; 39 FPS en una lectura (M4). **Sin probar:** los demás niveles, Windows, otras computadoras, gamepad. La letra no es la del juego de escritorio (en web no hay fuentes del sistema).
+
+## Reel de Fighters — PUBLICADO 17 dic en Instagram y Facebook
+- instagram.com/buscasaul/reel/DhEJRDDvYww/ (31 s, etiqueta de IA). Lo publicó Claude por orden de Saul, también en su perfil de Facebook.
+- Gancho: comentario real de Facebook ("Donde se puede jugar"), con nombre y foto de perfil visibles.
+- **ManyChat activo** (@buscasaul, plan gratis): quien comente "galaxy" en ese reel de Instagram recibe un DM con botón y el link. **Tope gratis: 25 contactos.** No cubre los comentarios de Facebook. Sin probar con un comentario real.
+- Rehacer el video: `python3 reel/preparar.py`, `montar_reel.py reel/reel.json` (skill instagram-reels-juegos) y `reel/final.sh`. Material y audio no van en git.
 
 ## ▶ PARA SEGUIR (15 dic, tarde) — pausado por Saul, se retoma después
 

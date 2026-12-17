@@ -237,7 +237,8 @@ func portada() -> void:
 		ops.append(["NIVELES", niveles])
 	ops.append(["RÉCORDS", records])
 	ops.append(["OPCIONES", func() -> void: opciones(portada)])
-	ops.append(["SALIR", func() -> void: get_tree().quit()])
+	if not OS.has_feature("web"):               # en el navegador se cierra la pestaña
+		ops.append(["SALIR", func() -> void: get_tree().quit()])
 	_menu(p, ops, Vector2(0.08, 0.42))
 
 
