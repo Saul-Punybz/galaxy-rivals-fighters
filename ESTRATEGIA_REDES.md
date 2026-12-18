@@ -102,3 +102,24 @@ Regla: la marca publica en conjunto; el juego y los contactos se quedan con Saul
 2. Skill de reels v2: acción primero y 3 ganchos por reel.
 3. Tabla de medición semanal.
 4. Lista de 20 marcas y creadores con su mensaje en borrador.
+
+---
+
+# TikTok (18 dic)
+
+**Publicado por Claude por orden de Saul en @buscasaul** (sesión abierta por Saul), con etiqueta de contenido con IA:
+- Titán: tiktok.com/@buscasaul/video/7720642340674620702
+- Contratiempo: tiktok.com/@buscasaul/video/7720642641678929182
+- Fighters: tiktok.com/@buscasaul/video/7720642887095946527 (caption con el link directo, sin "escribe GALAXY" ni "próxima semana"; quedó "en revisión" al publicar)
+La cuenta tenía 17 videos de negocio (abr–jul 2026) con 105–345 vistas. Falta subir "día 1 → hoy" (no está en iCloud).
+
+## Vistas totales por hashtag en TikTok (leído 18 dic; no es el alcance que te toca)
+gaming 1.3 B de millones · gamer 341.9 mil M · ia 162.5 mil M · puertorico 96.2 mil M · juegos 88.4 mil M · videojuegos 75.3 mil M · inteligenciaartificial 42.6 mil M · indiegames 22.9 mil M · boricua 16.7 mil M · indiegame 12.1 mil M · rts 3.9 mil M · indiedev 3.2 mil M · juegosgratis 2.7 mil M · vibecoding 1.4 mil M · gamedevelopment 1.4 mil M · claudeai 882 M · devlog 824 M · juegosindie 514 M · gamerlatino 330 M · godot 314 M · desarrollodevideojuegos 299 M · godotengine 147 M · browsergame 124 M · hechoenpuertorico 122 M · aigames 65 M · videojuegosindie 20 M · shmup 16 M · juegosdenavegador 4 M.
+
+## Fórmula (4 a 6 por video)
+1 grande en español (#videojuegos) · 2 de nicho medianos (#indiegame, #vibecoding o #indiedev) · 1 del tipo de juego (#rts, #juegosgratis) · 1 o 2 de región (#puertorico o #boricua, #gamerlatino). Fuera: #shmup, #godotengine, #hechoenlatam, #devlog como principales.
+
+## Región
+- Según TikTok (vía Al Jazeera y explicadores, sin fuente primaria leída), las cuentas de EE. UU. siguen siendo visibles en el resto del mundo tras la empresa conjunta de enero 2026.
+- La región la asigna TikTok al crear la cuenta (SIM, IP, dispositivo); no se escoge. Cambiarla pide demostrar que estás en el otro país. Ninguna fuente habla de Puerto Rico. Se ve en la app: Settings → Account → User information → Account region.
+- No recomendado: crear una cuenta fingiendo otro país (VPN, SIM extranjera). Riesgo para la cuenta.

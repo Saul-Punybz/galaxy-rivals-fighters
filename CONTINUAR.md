@@ -21,6 +21,7 @@ Shooter vertical tipo danmaku, spin-off original del RTS Galactic Rivals (Fronte
 - Gancho: comentario real de Facebook ("Donde se puede jugar"), con nombre y foto de perfil visibles.
 - **ManyChat activo** (@buscasaul, plan gratis): quien comente "galaxy" en ese reel de Instagram recibe un DM con botón y el link. **Tope gratis: 25 contactos.** No cubre los comentarios de Facebook.
 - **Medido 18 dic (15 h):** 478 vistas (92 Instagram, 386 Facebook), 67 personas, 0 compartidos, 0 seguidores nuevos. ManyChat probado con un comentario real: 1 envío, 1 clic. Diagnóstico y propuesta para crecer: `ESTRATEGIA_REDES.md` (sin ejecutar).
+- **TikTok @buscasaul (18 dic):** Claude publicó Titán, Contratiempo y Fighters. Enlaces, hashtags medidos y región en `ESTRATEGIA_REDES.md`. Investigación de creadores: `reports/Creadores de juegos con IA.md`.
 - Rehacer el video: `python3 reel/preparar.py`, `montar_reel.py reel/reel.json` (skill instagram-reels-juegos) y `reel/final.sh`. Material y audio no van en git.
 
 ## ▶ PARA SEGUIR (15 dic, tarde) — pausado por Saul, se retoma después
