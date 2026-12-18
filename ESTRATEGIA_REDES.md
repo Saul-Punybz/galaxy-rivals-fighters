@@ -62,3 +62,43 @@ Un juego grande tarda años y no contesta. Aquí alguien preguntó dónde se jug
 5. Mandarlo a 10 streamers de Puerto Rico.
 6. Juego gratis para un negocio local.
 7. Grupos de Facebook, r/godot, r/shmups, itch.io.
+
+---
+
+# SISTEMA (18 dic, tarde) — manda sobre lo de arriba
+
+**Decisión de Saul:** sigue con AI gaming e indie games **bajo su marca personal** (@buscasaul), unido a la parte de negocio. Ya no va la cuenta aparte. Alcance: Puerto Rico y América Latina. Colaboraciones gratis con marcas para crecer.
+
+## Medido en Meta Business Suite (18 dic)
+- Seguidores: 18–24 3 % · 25–34 25 % · 35–44 48 % · 45–54 15 % · 55+ 9 %. PR 61 %, EE. UU. 20 %. Hombres 56 %.
+- Tiempo promedio de vista en Instagram: Fighters 7 s de 31 · Contratiempo 10 s de 30 · Titán 11 s · "día 1 → hoy" 41 s · 3D sin programar 8 s. Alcance de Fighters: 74 cuentas.
+- Conclusión: se van antes de ver el juego. El formato que aguanta es acción primero, antes/después.
+
+## Posición
+"Hago juegos con IA desde Puerto Rico y enseño el negocio detrás." Tres temas: cómo se hacen · el negocio (costos, cobro, educación financiera) · juegos de Puerto Rico y América Latina.
+
+## Ciclo semanal
+Lun: la gente o una marca decide el juego o la mejora · Mar–mié: se construye, jugable en teléfono · Jue: reel en 3 versiones de prueba (Trial) · Vie: la ganadora al perfil · Sáb: reel de negocio con Saul en persona · Dom: medir y anotar.
+
+## Pruebas A/B (Trial reels, una variable a la vez)
+Orden: 1) primeros 2 s: acción pura / Saul en persona / pregunta en texto · 2) con voz / solo texto · 3) 12 s / 30 s · 4) "comenta X" / "mándaselo a" · 5) español neutro / boricua.
+Medir: % que pasa de 3 s, tiempo promedio ÷ duración, compartidos por 100 vistas. No juzgar con menos de 300 vistas por versión; gana la que saque 20 % o más.
+
+## Técnicas de atención
+Antes/después · empezar por el final o el fallo · reto con récord ("nadie pasa el nivel 4") · el espectador dentro del juego · serie numerada · final que conecta con el principio · contestar comentarios con video · se entiende sin sonido · referencia local en el primer segundo.
+
+## Colaboraciones gratis (el pago es la publicación conjunta)
+- Herramientas con las que se hacen los juegos: tutoriales, pedir que lo compartan.
+- Educación financiera: minijuego con una cooperativa, banco o fintech.
+- Puerto Rico: marcas locales, festivales, streamers, Politikombat.
+- América Latina: un nivel o personaje por país, creadores e indies de cada país, tabla de récords por país.
+Regla: la marca publica en conjunto; el juego y los contactos se quedan con Saul. Claude redacta, Saul envía.
+
+## Dinero, por etapas
+1) Ahora: colaboraciones gratis a cambio de alcance y casos. 2) Con casos: juegos pagados para marcas, talleres. 3) Con audiencia: patrocinios y pagos de plataforma.
+
+## Lo que hay que construir
+1. Plantilla de juego: táctil, tabla de récords por país, espacio para la marca (logo, colores, premio).
+2. Skill de reels v2: acción primero y 3 ganchos por reel.
+3. Tabla de medición semanal.
+4. Lista de 20 marcas y creadores con su mensaje en borrador.
